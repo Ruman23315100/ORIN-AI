@@ -3,79 +3,215 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ORIN AI</title>
+<title>ORIN AI V2</title>
 <style>
 *{box-sizing:border-box}
-body{background:#05060d;color:white;font-family:Arial;margin:10px}
-main{padding:15px;border:2px solid #ff25cc;border-radius:20px;box-shadow:0 0 20px #ff25cc}
-h1{color:#ff25cc;letter-spacing:4px}
-section{background:#101522;padding:12px;margin:12px 0;border:1px solid #384052;border-radius:10px}
-button,select{background:#171d30;color:white;padding:12px;border:1px solid #00dcff;border-radius:8px;margin:4px}
-.core{width:100px;height:100px;border:3px solid #ff25cc;border-radius:50%;display:grid;place-items:center;margin:20px auto;box-shadow:0 0 25px #ff25cc;animation:pulse 2s infinite}
-@keyframes pulse{50%{opacity:.5;transform:scale(.9)}}
+:root{--neon:#ff25cc}
+body{background:#05060c;color:white;font-family:Arial;margin:0}
+main{margin:8px;padding:12px;border:2px solid var(--neon);border-radius:18px;box-shadow:0 0 18px var(--neon)}
+h1{color:var(--neon);letter-spacing:4px}
+section{background:#111521;border:1px solid #30374a;border-radius:10px;padding:12px;margin:10px 0}
+button,select,input{background:#191e30;color:white;padding:10px;border:1px solid #00dcff;border-radius:7px;margin:4px;max-width:100%}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.chart{background:#080c15;border:1px solid #30374a;border-radius:8px;padding:6px;min-width:0}
+canvas{width:100%;height:140px}
+small{color:#aab3c8}
+.core{width:100px;height:100px;border:3px solid var(--neon);border-radius:50%;display:grid;place-items:center;margin:20px auto;box-shadow:0 0 25px var(--neon);animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.5;transform:scale(.93)}}
+@keyframes rgb{0%{border-color:#ff25cc}33%{border-color:#8055ff}66%{border-color:#00dcff}100%{border-color:#ff25cc}}
+.animated{animation:rgb 3s infinite}
+label{display:block;margin-top:8px}
+input{width:95%}
+.buy{background:#07563a}
+.sell,.stop{background:#67152c}
+#status{color:#00dcff}
+@media(min-width:700px){.workspace{display:grid;grid-template-columns:3fr 1fr;gap:8px}canvas{height:200px}}
 </style>
 </head>
 <body>
-<main>
-<h1>ORIN AI</h1>
-<p>ADVANCED TRADING TERMINAL</p>
+<main id="terminal">
+<h1>ORIN AI V2</h1>
+<small>ADVANCED TRADING TERMINAL</small>
 <section>
-<button onclick="msg('Demo preview')">DEMO</button>
-<button onclick="msg('Broker not connected')">REAL</button>
+<button onclick="demo()">DEMO</button>
+<button onclick="msg('Broker API not connected')">REAL</button>
 <button onclick="msg('Manual preview')">MANUAL</button>
-<button onclick="msg('Auto unavailable')">AUTO</button>
-</section>
-<section>
+<button onclick="msg('Auto trading unavailable')">AUTO</button>
 <p>VIRTUAL BALANCE</p>
 <h2>$10,000</h2>
-<p>Offline preview</p>
+<small>OFFLINE DEMO ONLY</small>
 </section>
 <section>
-<h3>MARKET</h3>
-<select>
+<h3>MARKET TERMINAL</h3>
+<select id="market" onchange="marketChange()">
 <option>Forex</option>
 <option>Crypto</option>
-<option>OTC</option>
 <option>Real Market</option>
+<option>OTC</option>
 <option>Binary Options</option>
 <option>Stocks</option>
 <option>Commodities</option>
 <option>Indices</option>
 </select>
-<select>
-<option>M1</option>
-<option>M3</option>
-<option>M5</option>
-<option>M15</option>
-<option>M30</option>
-<option>H1</option>
+<select id="pair" onchange="drawAll()"></select>
+<select id="frame" onchange="drawAll()">
+<option>M1</option><option>M3</option>
+<option>M5</option><option>M15</option>
+<option>M30</option><option>H1</option>
 <option>H4</option>
 </select>
+<p><small>SIMULATED CHARTS - NOT LIVE DATA</small></p>
 </section>
+<div class="workspace">
+<div class="charts" id="charts"></div>
+<section>
+<h3>WATCHLIST</h3>
+<p>EUR/USD</p><p>GBP/USD</p>
+<p>USD/JPY</p><p>BTC/USD</p>
+<p>XAU/USD</p><p>XAG/USD</p>
+<small>Offline</small>
+</section>
+</div>
 <section>
 <h3>NEURAL AI SCANNER</h3>
 <div class="core" id="core">ORIN AI</div>
-<select><option>বাংলা</option><option>English</option></select>
-<button onclick="msg('AI API not connected')">ANALYSIS</button>
-<button onclick="msg('Scanner not connected')">SCAN</button>
+<select id="lang">
+<option value="bn-BD">বাংলা</option>
+<option value="en-US">English</option>
+</select>
+<button onclick="scan()">SCAN</button>
+<button onclick="scan()">ANALYSIS</button>
+<button onclick="voice()">VOICE</button>
 <p id="status">OFFLINE - NO SIGNAL</p>
 </section>
 <section>
 <h3>TRADING CONTROL</h3>
-<button onclick="msg('Execution unavailable')">BUY / CALL</button>
-<button onclick="msg('Execution unavailable')">SELL / PUT</button>
-<button onclick="document.getElementById('core').style.animation='none';msg('Stopped')">EMERGENCY STOP</button>
+<label>Trade amount ($)</label>
+<input type="number" value="5" min="1">
+<label>Expiry</label>
+<select>
+<option>1 Minute</option>
+<option>3 Minutes</option>
+<option>5 Minutes</option>
+<option>15 Minutes</option>
+<option>30 Minutes</option>
+<option>1 Hour</option>
+</select>
+<button class="buy" onclick="msg('Execution disabled')">BUY / CALL</button>
+<button class="sell" onclick="msg('Execution disabled')">SELL / PUT</button>
+<button class="stop" onclick="stop()">EMERGENCY STOP</button>
 </section>
 <section>
-<h3>API SETTINGS</h3>
+<h3>RISK MANAGEMENT</h3>
+<label>Daily profit limit ($)</label>
+<input id="profit" type="number" value="20" min="0">
+<label>Daily loss limit ($)</label>
+<input id="loss" type="number" value="10" min="0">
+<label>Maximum daily trades</label>
+<input id="limit" type="number" value="5" min="1">
+<button onclick="saveRisk()">SAVE LIMITS</button>
+<p id="risk">Preview settings only</p>
+</section>
+<section>
+<h3>API CONNECTION CENTER</h3>
 <p>AI API: Offline</p>
 <p>Forex API: Offline</p>
 <p>Crypto API: Offline</p>
 <p>Broker API: Offline</p>
+<p>OTC Scanner: Offline</p>
+<small>Secure backend required. Never publish API keys on GitHub.</small>
 </section>
+<section>
+<h3>NEON THEME SETTINGS</h3>
+<select id="theme" onchange="themeChange()">
+<option value="#ff25cc">Neon Pink</option>
+<option value="#00dcff">Cyan</option>
+<option value="#8055ff">Purple</option>
+<option value="#00ff88">Green</option>
+<option value="#ff3333">Red</option>
+<option value="#ffd700">Gold</option>
+<option value="#ffffff">White</option>
+<option value="#3388ff">Blue</option>
+<option value="#ff8800">Orange</option>
+<option value="#baff00">Lime</option>
+<option value="#ff77aa">Rose</option>
+<option value="rgb">Animated RGB</option>
+</select>
+</section>
+<small>ORIN AI V2 | OFFLINE PREVIEW</small>
 </main>
 <script>
-function msg(s){document.getElementById('status').textContent=s}
+const el=id=>document.getElementById(id);
+let stopped=false;
+function msg(s){el('status').textContent=s}
+function demo(){stopped=false;el('core').style.animation='';msg('Demo preview active')}
+function scan(){msg(stopped?'Stopped - select DEMO to reset':'Offline - no market data - no signal')}
+function stop(){stopped=true;el('core').style.animation='none';msg('Emergency stop activated')}
+function voice(){
+if(!window.speechSynthesis){msg('Voice engine unavailable');return}
+const bn=el('lang').value==='bn-BD';
+const u=new SpeechSynthesisUtterance(bn?'মার্কেট সংযোগ নেই। কোনো সিগন্যাল নেই।':'Market offline. No signal.');
+u.lang=el('lang').value;
+window.speechSynthesis.speak(u);
+}
+function themeChange(){
+const c=el('theme').value;
+el('terminal').classList.toggle('animated',c==='rgb');
+document.documentElement.style.setProperty('--neon',c==='rgb'?'#ff25cc':c);
+}
+function saveRisk(){
+const ids=['profit','loss','limit'];
+const values=ids.map(id=>Number(el(id).value));
+if(values.some(v=>!Number.isFinite(v)||v<=0)){el('risk').textContent='Enter valid positive limits';return}
+localStorage.setItem('risk',JSON.stringify(values));
+el('risk').textContent='Saved locally - not enforced by broker';
+}
+const markets={
+Forex:['EUR/USD','GBP/USD','USD/JPY','AUD/USD'],
+Crypto:['BTC/USD','ETH/USD','SOL/USD'],
+'Real Market':['EUR/USD','GBP/USD','XAU/USD'],
+OTC:['EUR/USD OTC','GBP/USD OTC'],
+'Binary Options':['EUR/USD','GBP/USD'],
+Stocks:['AAPL','MSFT','TSLA'],
+Commodities:['XAU/USD','XAG/USD','OIL'],
+Indices:['US30','NASDAQ','SP500']
+};
+function marketChange(){
+el('pair').replaceChildren();
+markets[el('market').value].forEach(p=>el('pair').add(new Option(p,p)));
+drawAll();
+}
+function drawAll(){
+el('charts').replaceChildren();
+const names=[el('pair').value,'GBP/USD','BTC/USD','XAU/USD'];
+names.forEach((name,i)=>{
+const box=document.createElement('div');
+box.className='chart';
+const title=document.createElement('small');
+title.textContent=name+' | '+el('frame').value+' DEMO';
+const c=document.createElement('canvas');
+c.width=240;c.height=160;
+box.append(title,c);el('charts').append(box);
+const x=c.getContext('2d');
+x.fillStyle='#080c15';x.fillRect(0,0,240,160);
+x.strokeStyle='#202838';
+for(let j=0;j<160;j+=25){x.beginPath();x.moveTo(0,j);x.lineTo(240,j);x.stroke()}
+let p=80;
+for(let j=0;j<22;j++){
+let q=Math.max(15,Math.min(145,p+(Math.random()-.5)*28));
+x.strokeStyle=x.fillStyle=q<p?'#00e99a':'#ff4268';
+let a=8+j*10;
+x.beginPath();x.moveTo(a,Math.min(p,q)-6);x.lineTo(a,Math.max(p,q)+6);x.stroke();
+x.fillRect(a-3,Math.min(p,q),6,Math.max(2,Math.abs(p-q)));
+p=q;
+}
+});
+}
+marketChange();
+try{
+const r=JSON.parse(localStorage.getItem('risk'));
+if(Array.isArray(r)&&r.length===3){['profit','loss','limit'].forEach((id,i)=>el(id).value=r[i])}
+}catch(e){}
 </script>
 </body>
 </html>
