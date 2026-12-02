@@ -1,6 +1,7 @@
 package com.orin.ai
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
 import android.speech.tts.TextToSpeech
@@ -10,8 +11,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.JavascriptInterface
 import android.widget.Toast
+import android.widget.EditText
+import android.text.InputType
 import java.util.Locale
 import java.net.URL
+import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,6 +25,9 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var tts: TextToSpeech? = null
     private var voiceReady = false
+
+    @Volatile
+    private var forexKey = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,11 +78,7 @@ class MainActivity : Activity() {
         fun speak(message: String, language: String) {
             runOnUiThread {
                 if (!voiceReady) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Voice engine not ready",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    notifyUser("Voice engine not ready")
                     return@runOnUiThread
                 }
 
@@ -89,14 +92,8 @@ class MainActivity : Activity() {
 
                 val result = tts?.setLanguage(locale)
 
-                if (result == null ||
-                    result < 0
-                ) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Voice language unavailable",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                if (result == null || result < 0) {
+                    notifyUser("Voice language unavailable")
                     return@runOnUiThread
                 }
 
@@ -117,6 +114,56 @@ class MainActivity : Activity() {
             runOnUiThread {
                 tts?.stop()
             }
+        }
+
+        @JavascriptInterface
+        fun configureForexKey() {
+            runOnUiThread {
+
+                val input = EditText(this@MainActivity)
+
+                input.hint = "Twelve Data API Key"
+
+                input.inputType =
+                    InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("FOREX API CONNECTION")
+                    .setMessage(
+                        "Enter your Twelve Data API key"
+                    )
+                    .setView(input)
+                    .setPositiveButton("SAVE") { _, _ ->
+
+                        val key = input.text
+                            .toString()
+                            .trim()
+
+                        if (key.isNotEmpty()) {
+                            forexKey = key
+                            notifyUser(
+                                "Forex key set for this session"
+                            )
+                        } else {
+                            notifyUser("API key is empty")
+                        }
+
+                        input.text.clear()
+                    }
+                    .setNegativeButton("CANCEL", null)
+                    .show()
+            }
+        }
+
+        @JavascriptInterface
+        fun hasForexKey(): Boolean {
+            return forexKey.isNotEmpty()
+        }
+
+        @JavascriptInterface
+        fun clearForexKey() {
+            forexKey = ""
         }
 
         @JavascriptInterface
@@ -191,16 +238,190 @@ class MainActivity : Activity() {
                     put("source", "Binance Spot")
                     put("symbol", market)
                     put("timeframe", timeframe)
-                    put("receivedAt", System.currentTimeMillis())
+                    put(
+                        "receivedAt",
+                        System.currentTimeMillis()
+                    )
                     put("candles", candles)
                 }.toString()
 
             } catch (e: Exception) {
-                errorJson("Market connection failed")
+                errorJson("Crypto connection failed")
             } finally {
                 connection?.disconnect()
             }
         }
+
+        @JavascriptInterface
+        fun getForexCandles(
+            pair: String,
+            timeframe: String
+        ): String {
+
+            val key = forexKey
+
+            if (key.isEmpty()) {
+                return errorJson("Forex API key required")
+            }
+
+            val symbol = pair.uppercase(Locale.US).trim()
+
+            val allowed = setOf(
+                "EUR/USD",
+                "GBP/USD",
+                "USD/JPY",
+                "AUD/USD",
+                "USD/CAD",
+                "USD/CHF",
+                "NZD/USD",
+                "EUR/JPY",
+                "GBP/JPY",
+                "EUR/GBP",
+                "XAU/USD",
+                "XAG/USD"
+            )
+
+            if (symbol !in allowed) {
+                return errorJson("Unsupported Forex pair")
+            }
+
+            val intervals = mapOf(
+                "M1" to "1min",
+                "M5" to "5min",
+                "M15" to "15min",
+                "M30" to "30min",
+                "H1" to "1h",
+                "H4" to "4h"
+            )
+
+            val interval = intervals[timeframe]
+                ?: return errorJson(
+                    "Forex timeframe not supported"
+                )
+
+            var connection: HttpsURLConnection? = null
+
+            return try {
+
+                val encodedSymbol =
+                    URLEncoder.encode(symbol, "UTF-8")
+
+                val encodedKey =
+                    URLEncoder.encode(key, "UTF-8")
+
+                val endpoint =
+                    "https://api.twelvedata.com/time_series" +
+                    "?symbol=$encodedSymbol" +
+                    "&interval=$interval" +
+                    "&outputsize=100" +
+                    "&timezone=UTC" +
+                    "&apikey=$encodedKey"
+
+                connection = URL(endpoint)
+                    .openConnection() as HttpsURLConnection
+
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+
+                val code = connection.responseCode
+
+                if (code != 200) {
+                    return errorJson("Forex HTTP $code")
+                }
+
+                val response = connection.inputStream
+                    .bufferedReader()
+                    .use { it.readText() }
+
+                val data = JSONObject(response)
+
+                if (
+                    data.optString("status") == "error"
+                ) {
+                    return errorJson(
+                        "Forex provider rejected request. " +
+                        "Check key, plan or API limits."
+                    )
+                }
+
+                val values = data.optJSONArray("values")
+                    ?: return errorJson("No Forex data")
+
+                if (values.length() == 0) {
+                    return errorJson("Empty Forex data")
+                }
+
+                val candles = JSONArray()
+
+                for (i in values.length() - 1 downTo 0) {
+
+                    val candle = values.getJSONObject(i)
+
+                    val datetime = candle.getString(
+                        "datetime"
+                    )
+
+                    val timestamp = java.time.LocalDateTime
+                        .parse(datetime.replace(" ", "T"))
+                        .toInstant(java.time.ZoneOffset.UTC)
+                        .toEpochMilli()
+
+                    val open = candle.getDouble("open")
+                    val high = candle.getDouble("high")
+                    val low = candle.getDouble("low")
+                    val close = candle.getDouble("close")
+
+                    if (
+                        !open.isFinite() ||
+                        !high.isFinite() ||
+                        !low.isFinite() ||
+                        !close.isFinite()
+                    ) {
+                        return errorJson(
+                            "Invalid Forex candle"
+                        )
+                    }
+
+                    candles.put(
+                        JSONArray().apply {
+                            put(timestamp)
+                            put(open)
+                            put(high)
+                            put(low)
+                            put(close)
+                        }
+                    )
+                }
+
+                JSONObject().apply {
+                    put("success", true)
+                    put("source", "Twelve Data")
+                    put("symbol", symbol)
+                    put("timeframe", timeframe)
+                    put(
+                        "receivedAt",
+                        System.currentTimeMillis()
+                    )
+                    put("candles", candles)
+                }.toString()
+
+            } catch (e: Exception) {
+                errorJson("Forex connection failed")
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    private fun notifyUser(message: String) {
+        Toast.makeText(
+            this,
+            message,
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun errorJson(message: String): String {
@@ -211,6 +432,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+
+        forexKey = ""
+
         tts?.stop()
         tts?.shutdown()
 
