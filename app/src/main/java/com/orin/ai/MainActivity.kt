@@ -246,7 +246,9 @@ class MainActivity : Activity() {
                 }.toString()
 
             } catch (e: Exception) {
-                errorJson("Crypto connection failed")
+                errorJson(
+                    "Crypto API: ${diagnoseError(e)}"
+                )
             } finally {
                 connection?.disconnect()
             }
@@ -321,15 +323,22 @@ class MainActivity : Activity() {
                     .openConnection() as HttpsURLConnection
 
                 connection.requestMethod = "GET"
-                connection.connectTimeout = 10000
-                connection.readTimeout = 10000
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
+
+                connection.setRequestProperty(
+                    "Accept",
+                    "application/json"
+                )
 
                 val code = connection.responseCode
 
                 if (code != 200) {
-                    return errorJson("Forex HTTP $code")
+                    return errorJson(
+                        "Forex: ${httpError(code)}"
+                    )
                 }
 
                 val response = connection.inputStream
@@ -341,9 +350,12 @@ class MainActivity : Activity() {
                 if (
                     data.optString("status") == "error"
                 ) {
+                    val providerCode =
+                        data.optInt("code", 0)
+
                     return errorJson(
-                        "Forex provider rejected request. " +
-                        "Check key, plan or API limits."
+                        "Forex provider: " +
+                        httpError(providerCode)
                     )
                 }
 
@@ -409,10 +421,69 @@ class MainActivity : Activity() {
                 }.toString()
 
             } catch (e: Exception) {
-                errorJson("Forex connection failed")
+                errorJson(
+                    "Forex API: ${diagnoseError(e)}"
+                )
             } finally {
                 connection?.disconnect()
             }
+        }
+    }
+
+    private fun diagnoseError(e: Exception): String {
+        return when (e) {
+
+            is java.net.UnknownHostException ->
+                "DNS connection failed"
+
+            is java.net.SocketTimeoutException ->
+                "Connection timeout"
+
+            is javax.net.ssl.SSLException ->
+                "SSL connection error"
+
+            is java.time.format.DateTimeParseException ->
+                "Forex timestamp format error"
+
+            is org.json.JSONException ->
+                "Invalid JSON market data"
+
+            is java.net.ConnectException ->
+                "Server connection refused"
+
+            is android.os.NetworkOnMainThreadException ->
+                "Network thread error"
+
+            is SecurityException ->
+                "Network permission error"
+
+            else ->
+                e.javaClass.simpleName
+        }
+    }
+
+    private fun httpError(code: Int): String {
+        return when (code) {
+
+            400 -> "HTTP 400 - Invalid request"
+
+            401 -> "HTTP 401 - Check API key"
+
+            403 -> "HTTP 403 - Access or plan restricted"
+
+            404 -> "HTTP 404 - Resource not found"
+
+            429 -> "HTTP 429 - API limit reached"
+
+            500 -> "HTTP 500 - Provider server error"
+
+            502 -> "HTTP 502 - Bad gateway"
+
+            503 -> "HTTP 503 - Service unavailable"
+
+            0 -> "Provider rejected request"
+
+            else -> "API error code $code"
         }
     }
 
