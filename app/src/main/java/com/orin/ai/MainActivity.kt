@@ -7,8 +7,14 @@ import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.JavascriptInterface
+import android.widget.Toast
 import java.util.Locale
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
 
@@ -27,7 +33,6 @@ class MainActivity : Activity() {
         webView.setBackgroundColor(Color.BLACK)
 
         webView.webViewClient = object : WebViewClient() {
-
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
@@ -44,11 +49,12 @@ class MainActivity : Activity() {
             allowContentAccess = false
             allowFileAccessFromFileURLs = false
             allowUniversalAccessFromFileURLs = false
-            mixedContentMode = 1
+            mixedContentMode =
+                WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
 
         webView.addJavascriptInterface(
-            VoiceEngine(),
+            OrinEngine(),
             "OrinAndroid"
         )
 
@@ -59,18 +65,16 @@ class MainActivity : Activity() {
         )
     }
 
-    inner class VoiceEngine {
+    inner class OrinEngine {
 
         @JavascriptInterface
         fun speak(message: String, language: String) {
-
             runOnUiThread {
-
                 if (!voiceReady) {
-                    android.widget.Toast.makeText(
+                    Toast.makeText(
                         this@MainActivity,
                         "Voice engine not ready",
-                        android.widget.Toast.LENGTH_SHORT
+                        Toast.LENGTH_SHORT
                     ).show()
                     return@runOnUiThread
                 }
@@ -85,23 +89,25 @@ class MainActivity : Activity() {
 
                 val result = tts?.setLanguage(locale)
 
-                if (
-                    result == TextToSpeech.LANG_MISSING_DATA ||
-                    result == TextToSpeech.LANG_NOT_SUPPORTED
+                if (result == null ||
+                    result < 0
                 ) {
-                    android.widget.Toast.makeText(
+                    Toast.makeText(
                         this@MainActivity,
                         "Voice language unavailable",
-                        android.widget.Toast.LENGTH_LONG
+                        Toast.LENGTH_SHORT
                     ).show()
                     return@runOnUiThread
                 }
 
+                tts?.setSpeechRate(0.95f)
+                tts?.setPitch(1.0f)
+
                 tts?.speak(
-                    message.take(500),
+                    message.take(1000),
                     TextToSpeech.QUEUE_FLUSH,
                     null,
-                    "ORIN_AI_VOICE"
+                    "ORIN_VOICE"
                 )
             }
         }
@@ -114,20 +120,107 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun isVoiceReady(): Boolean {
-            return voiceReady
+        fun getCryptoCandles(
+            pair: String,
+            timeframe: String
+        ): String {
+
+            val symbol = pair.uppercase(Locale.US)
+                .replace("/", "")
+
+            val allowed = mapOf(
+                "BTCUSD" to "BTCUSDT",
+                "ETHUSD" to "ETHUSDT",
+                "SOLUSD" to "SOLUSDT",
+                "BNBUSD" to "BNBUSDT",
+                "XRPUSD" to "XRPUSDT",
+                "BTCUSDT" to "BTCUSDT",
+                "ETHUSDT" to "ETHUSDT",
+                "SOLUSDT" to "SOLUSDT",
+                "BNBUSDT" to "BNBUSDT",
+                "XRPUSDT" to "XRPUSDT"
+            )
+
+            val market = allowed[symbol]
+                ?: return errorJson("Unsupported pair")
+
+            val intervals = mapOf(
+                "M1" to "1m",
+                "M3" to "3m",
+                "M5" to "5m",
+                "M15" to "15m",
+                "M30" to "30m",
+                "H1" to "1h",
+                "H4" to "4h"
+            )
+
+            val interval = intervals[timeframe]
+                ?: return errorJson("Invalid timeframe")
+
+            var connection: HttpsURLConnection? = null
+
+            return try {
+
+                val endpoint =
+                    "https://data-api.binance.vision" +
+                    "/api/v3/klines?symbol=$market" +
+                    "&interval=$interval&limit=100"
+
+                connection = URL(endpoint)
+                    .openConnection() as HttpsURLConnection
+
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.instanceFollowRedirects = false
+
+                if (connection.responseCode != 200) {
+                    return errorJson(
+                        "HTTP ${connection.responseCode}"
+                    )
+                }
+
+                val response = connection.inputStream
+                    .bufferedReader()
+                    .use { it.readText() }
+
+                val candles = JSONArray(response)
+
+                JSONObject().apply {
+                    put("success", true)
+                    put("source", "Binance Spot")
+                    put("symbol", market)
+                    put("timeframe", timeframe)
+                    put("receivedAt", System.currentTimeMillis())
+                    put("candles", candles)
+                }.toString()
+
+            } catch (e: Exception) {
+                errorJson("Market connection failed")
+            } finally {
+                connection?.disconnect()
+            }
         }
+    }
+
+    private fun errorJson(message: String): String {
+        return JSONObject().apply {
+            put("success", false)
+            put("error", message)
+        }.toString()
     }
 
     override fun onDestroy() {
         tts?.stop()
         tts?.shutdown()
 
-        webView.removeJavascriptInterface(
-            "OrinAndroid"
-        )
+        if (::webView.isInitialized) {
+            webView.removeJavascriptInterface(
+                "OrinAndroid"
+            )
+            webView.destroy()
+        }
 
-        webView.destroy()
         super.onDestroy()
     }
 }
