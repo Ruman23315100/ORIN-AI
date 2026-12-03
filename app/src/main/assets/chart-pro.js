@@ -798,3 +798,167 @@
 })();
 
 /* END ORIN AI PROFESSIONAL CHART ENGINE */
+/* ORIN AI V9.3 - SINGLE CHART TERMINAL */
+
+(function () {
+  "use strict";
+
+  function upgradeTerminal() {
+    const charts = document.getElementById("charts");
+    if (!charts) return;
+
+    const original = window.chart;
+    if (typeof original !== "function") return;
+
+    const style = document.createElement("style");
+
+    style.textContent = `
+      #charts {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) !important;
+        width: 100%;
+        gap: 0 !important;
+      }
+
+      #charts .orin-pro-chart {
+        width: 100%;
+        min-width: 0;
+        grid-column: 1 / -1;
+        background: #080e19;
+        border: 1px solid #243041;
+        border-radius: 10px;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+
+      .orin-pro-chart h3 {
+        font-size: 15px !important;
+        margin: 8px 0 !important;
+        letter-spacing: .3px;
+      }
+
+      .orin-pro-chart canvas {
+        width: 100% !important;
+        height: 54vh !important;
+        min-height: 240px;
+        touch-action: none !important;
+        border-radius: 4px !important;
+      }
+
+      .orin-pro-chart button {
+        background: #111b29 !important;
+        color: #dce7f4 !important;
+        border: 1px solid #29394b !important;
+        border-radius: 6px !important;
+        padding: 8px !important;
+        font-size: 14px !important;
+        min-width: 36px;
+        margin: 2px !important;
+      }
+
+      .orin-pro-chart[data-expanded="true"] canvas {
+        height: 70vh !important;
+      }
+
+      @media (orientation: landscape) {
+        .orin-pro-chart canvas {
+          height: 65vh !important;
+        }
+      }
+    `;
+
+    document.head.appendChild(style);
+
+    function compactTools(box) {
+      const icons = {
+        "Reset": "↺",
+        "Candle / Line": "▥",
+        "EMA": "ƒx",
+        "S / R": "↔",
+        "Fullscreen": "⛶",
+        "Close": "✕"
+      };
+
+      box.querySelectorAll("button").forEach(b => {
+        const label = b.textContent.trim();
+
+        if (label === "Zoom +" || label === "Zoom -") {
+          b.style.display = "none";
+          return;
+        }
+
+        if (icons[label]) {
+          b.title = label;
+          b.setAttribute("aria-label", label);
+          b.textContent = icons[label];
+        }
+      });
+
+      box.dataset.expanded =
+        box.style.position === "fixed"
+          ? "true" : "false";
+    }
+
+    window.chart = function (name, rows, wide) {
+      const selected =
+        document.getElementById("pair")?.value;
+
+      const symbol =
+        String(name).split("|")[0].trim();
+
+      if (selected && symbol !== selected) return;
+
+      charts.replaceChildren();
+
+      original.call(this, name, rows, true);
+
+      const box = charts.querySelector(".orin-pro-chart");
+
+      if (box) {
+        compactTools(box);
+
+        const observer = new MutationObserver(() => {
+          compactTools(box);
+        });
+
+        observer.observe(box, {
+          childList: true,
+          subtree: true
+        });
+
+        const cleanup = new MutationObserver(() => {
+          if (!box.isConnected) {
+            observer.disconnect();
+            cleanup.disconnect();
+          }
+        });
+
+        cleanup.observe(charts, {
+          childList: true
+        });
+      }
+    };
+
+    if (
+      typeof live !== "undefined" &&
+      !live &&
+      !stopped &&
+      typeof window.drawDemo === "function"
+    ) {
+      window.drawDemo();
+    }
+
+    console.log("ORIN AI V9.3 Terminal Ready");
+  }
+
+  if (document.readyState === "complete") {
+    upgradeTerminal();
+  } else {
+    window.addEventListener(
+      "load",
+      upgradeTerminal,
+      { once: true }
+    );
+  }
+})();
+       
