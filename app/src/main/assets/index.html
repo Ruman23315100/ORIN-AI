@@ -4,8 +4,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORIN AI V4</title>
+<title>ORIN AI V5</title>
+
 <script src="analysis.js" defer></script>
+<script src="scanner.js" defer></script>
+
 <style>
 *{box-sizing:border-box}
 :root{--neon:#ff25cc}
@@ -15,33 +18,43 @@ h1{color:var(--neon);letter-spacing:4px}
 section{background:#131722;border:1px solid #30374a;border-radius:12px;padding:12px;margin:12px 0}
 button,select,input{background:#191e30;color:white;padding:12px;border:1px solid #00dcff;border-radius:8px;margin:4px;max-width:100%}
 button{cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
 small{color:#aab3c8}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .chart{background:#080c15;border:1px solid #30374a;border-radius:8px;padding:8px;min-width:0}
 canvas{width:100%;height:160px}
 label{display:block;margin-top:12px}
 input{width:95%}
+input[type=checkbox]{width:auto}
 .buy{background:#07563a}
 .sell,.stop{background:#67152c}
 .status{color:#00dcff;overflow-wrap:anywhere}
 .core{width:110px;height:110px;border:3px solid var(--neon);border-radius:50%;display:grid;place-items:center;margin:20px auto;box-shadow:0 0 25px var(--neon);animation:pulse 2s infinite}
 .result{background:#080c15;padding:12px;border:1px solid #30374a;border-radius:10px;white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}
+.history{max-height:350px;overflow:auto}
+.history-item{padding:10px;border-bottom:1px solid #30374a;white-space:pre-wrap}
+.scanner-panel{border:1px solid var(--neon)}
 @keyframes pulse{50%{opacity:.5;transform:scale(.95)}}
 @keyframes rgb{0%,100%{border-color:#ff25cc}33%{border-color:#8055ff}66%{border-color:#00dcff}}
 .animated{animation:rgb 3s infinite}
-@media(min-width:700px){.workspace{display:grid;grid-template-columns:3fr 1fr;gap:8px}canvas{height:220px}}
+@media(min-width:700px){
+.workspace{display:grid;grid-template-columns:3fr 1fr;gap:8px}
+canvas{height:220px}
+}
 </style>
 </head>
+
 <body>
 <main id="terminal">
-<h1>ORIN AI V4</h1>
-<small>ADVANCED TRADING TERMINAL</small>
+
+<h1>ORIN AI V5</h1>
+<small>ADVANCED AUTOMATIC MARKET ANALYSIS TERMINAL</small>
 
 <section>
 <button onclick="demo()">DEMO</button>
 <button onclick="msg('Broker API not connected')">REAL</button>
 <button onclick="msg('Manual observation mode')">MANUAL</button>
-<button onclick="msg('Auto trading unavailable')">AUTO</button>
+<button onclick="startScanner()">AUTO SCAN</button>
 <p>VIRTUAL BALANCE</p>
 <h2>$10,000</h2>
 <small>NO REAL TRADE EXECUTION</small>
@@ -82,6 +95,7 @@ input{width:95%}
 
 <div class="workspace">
 <div id="charts" class="charts"></div>
+
 <section>
 <h3>WATCHLIST</h3>
 <p>EUR/USD</p>
@@ -97,6 +111,7 @@ input{width:95%}
 
 <section>
 <h3>ORIN ANALYSIS ENGINE V4</h3>
+
 <div class="core" id="core">ORIN AI</div>
 
 <select id="lang">
@@ -112,43 +127,152 @@ input{width:95%}
 <p id="status" class="status">NO VERIFIED SIGNAL</p>
 
 <h3>ANALYSIS REPORT</h3>
-<div id="report" class="result">Waiting for provider market data.</div>
+
+<div id="report" class="result">
+Waiting for provider market data.
+</div>
 
 <small>Rule-based technical analysis. Not a confirmed prediction.</small>
 </section>
 
+<section class="scanner-panel" id="scannerPanel">
+
+<h3>ORIN AUTOMATIC SCANNER V5</h3>
+
+<p id="scannerEngine" class="status">
+Checking scanner module...
+</p>
+
+<label>Scanner Market</label>
+
+<select id="scannerMarket" onchange="scannerMarketChange()">
+<option value="Forex">Forex</option>
+<option value="Crypto">Crypto</option>
+</select>
+
+<label>Scanner Timeframe</label>
+
+<select id="scannerFrame" onchange="stopScanner()"></select>
+
+<label>Pair Selection</label>
+
+<div id="scannerPairs"></div>
+
+<button onclick="selectPairs(true)">SELECT ALL</button>
+<button onclick="selectPairs(false)">CLEAR ALL</button>
+
+<label>Request Interval</label>
+
+<select id="scannerInterval" onchange="stopScanner()">
+<option value="60000">60 Seconds</option>
+<option value="120000">2 Minutes</option>
+<option value="300000">5 Minutes</option>
+<option value="600000">10 Minutes</option>
+</select>
+
+<label>
+<input type="checkbox" id="scannerVoice" onchange="stopScanner()">
+Automatic Voice Report
+</label>
+
+<label>Voice Language</label>
+
+<select id="scannerLang" onchange="stopScanner()">
+<option value="bn-BD">বাংলা</option>
+<option value="en-US">English</option>
+</select>
+
+<p>
+<button class="buy" id="startScannerButton" onclick="startScanner()">
+START SCANNER
+</button>
+
+<button class="stop" onclick="stopScanner()">
+STOP SCANNER
+</button>
+</p>
+
+<p id="scannerStatus" class="status">Scanner idle</p>
+
+<p>Total reports: <span id="scanCount">0</span></p>
+
+<h3>SCANNER RESULT</h3>
+
+<div id="scannerResult" class="result">
+Waiting for automatic scan.
+</div>
+
+<small>
+Sequential market scanning.
+One selected timeframe per session.
+No guaranteed prediction.
+Scanner stops when app is hidden.
+</small>
+
+<h3>ANALYSIS HISTORY</h3>
+
+<button onclick="renderHistory()">REFRESH HISTORY</button>
+<button onclick="clearScannerHistory()">CLEAR HISTORY</button>
+
+<div id="scannerHistory" class="result history">
+No analysis history.
+</div>
+
+</section>
+
 <section>
 <h3>TRADING CONTROL</h3>
+
 <label>Trade amount ($)</label>
 <input id="amount" type="number" value="5" min="1">
+
 <label>Expiry</label>
 <select id="expiry"></select>
-<button class="buy" onclick="msg('Trade execution unavailable')">BUY / CALL</button>
-<button class="sell" onclick="msg('Trade execution unavailable')">SELL / PUT</button>
-<button class="stop" onclick="stop()">EMERGENCY STOP</button>
+
+<button class="buy" onclick="msg('Trade execution unavailable')">
+BUY / CALL
+</button>
+
+<button class="sell" onclick="msg('Trade execution unavailable')">
+SELL / PUT
+</button>
+
+<button class="stop" onclick="stop()">
+EMERGENCY STOP
+</button>
 </section>
 
 <section>
 <h3>RISK MANAGEMENT</h3>
+
 <label>Daily profit limit ($)</label>
 <input id="profit" type="number" value="20" min="1">
+
 <label>Daily loss limit ($)</label>
 <input id="loss" type="number" value="10" min="1">
+
 <label>Maximum daily trades</label>
 <input id="limit" type="number" value="4" min="1">
+
 <button onclick="saveRisk()">SAVE LIMITS</button>
+
 <p id="risk">Preview settings only</p>
 </section>
 
 <section>
 <h3>API CONNECTION CENTER</h3>
+
 <p id="analysisApi">Analysis module: Checking</p>
+<p id="scannerApi">Scanner module: Checking</p>
 <p>External AI API: Not connected</p>
 <p id="forexApi">Forex API: Offline</p>
 <p id="cryptoApi">Crypto API: Offline</p>
 <p>Broker API: Offline</p>
 <p>OTC Scanner: Offline</p>
-<small>Never publish private API keys on GitHub.</small>
+
+<small>
+Never publish private API keys on GitHub.
+</small>
 </section>
 
 <section>
@@ -156,7 +280,8 @@ input{width:95%}
 <select id="theme" onchange="themeChange()"></select>
 </section>
 
-<small>ORIN AI V4 | READ-ONLY MARKET TERMINAL</small>
+<small>ORIN AI V5 | READ-ONLY MARKET TERMINAL</small>
+
 </main>
 
 <script>
@@ -165,17 +290,32 @@ input{width:95%}
 const el=id=>document.getElementById(id);
 
 const markets={
-Forex:['EUR/USD','GBP/USD','USD/JPY','AUD/USD','USD/CAD','USD/CHF','NZD/USD','EUR/JPY','GBP/JPY'],
-Crypto:['BTC/USDT','ETH/USDT','SOL/USDT','BNB/USDT','XRP/USDT'],
-'Real Market':['EUR/USD','GBP/USD','USD/JPY','XAU/USD'],
-OTC:['EUR/USD OTC','GBP/USD OTC','USD/JPY OTC'],
-'Binary Options':['EUR/USD','GBP/USD','USD/JPY'],
+Forex:[
+'EUR/USD','GBP/USD','USD/JPY',
+'AUD/USD','USD/CAD','USD/CHF',
+'NZD/USD','EUR/JPY','GBP/JPY'
+],
+Crypto:[
+'BTC/USDT','ETH/USDT','SOL/USDT',
+'BNB/USDT','XRP/USDT'
+],
+'Real Market':[
+'EUR/USD','GBP/USD','USD/JPY','XAU/USD'
+],
+OTC:[
+'EUR/USD OTC','GBP/USD OTC','USD/JPY OTC'
+],
+'Binary Options':[
+'EUR/USD','GBP/USD','USD/JPY'
+],
 Stocks:['AAPL','MSFT','TSLA'],
 Commodities:['XAU/USD','XAG/USD','OIL'],
 Indices:['US30','NASDAQ','SP500']
 };
 
-const frames=['M1','M3','M5','M15','M30','H1','H4'];
+const frames=[
+'M1','M3','M5','M15','M30','H1','H4'
+];
 
 const themes={
 'Neon Pink':'#ff25cc',
@@ -201,10 +341,15 @@ let busy=false;
 let provider='';
 let latestMarketData=null;
 let latestAnalysis=null;
+let scannerUiTimer=null;
+let lastRequestAt=0;
 
 function options(id,values){
 el(id).replaceChildren();
-values.forEach(v=>el(id).add(new Option(v,v)));
+
+values.forEach(v=>
+el(id).add(new Option(v,v))
+);
 }
 
 function msg(text){
@@ -215,7 +360,14 @@ function bridge(){
 return window.OrinAndroid || null;
 }
 
+function scannerModule(){
+return window.OrinScanner || null;
+}
+
 function configureKey(){
+
+stopScanner();
+
 const api=bridge();
 
 if(api && typeof api.configureForexKey==='function'){
@@ -226,18 +378,24 @@ el('forexStatus').textContent='Forex settings unavailable';
 }
 
 function checkKey(){
+
 const api=bridge();
 
 if(api && typeof api.hasForexKey==='function'){
+
 el('forexStatus').textContent=api.hasForexKey()
 ?'Key configured - connection not verified'
 :'API key required';
+
 }else{
+
 el('forexStatus').textContent='Key check unavailable';
+
 }
 }
 
 function checkEngine(){
+
 const ready=window.OrinAnalysis &&
 typeof window.OrinAnalysis.analyze==='function';
 
@@ -252,55 +410,71 @@ el('analysisApi').textContent=ready
 return Boolean(ready);
 }
 
+function checkScanner(){
+
+const s=scannerModule();
+
+const ready=Boolean(
+s &&
+typeof s.start==='function' &&
+typeof s.stop==='function' &&
+typeof s.getStatus==='function'
+);
+
+el('scannerEngine').textContent=ready
+?'ORIN V5 SCANNER READY'
+:'Scanner module not loaded';
+
+el('scannerApi').textContent=ready
+?'Scanner module: Ready'
+:'Scanner module: Offline';
+
+return ready;
+}
+
 function clearAnalysis(){
+
 latestMarketData=null;
 latestAnalysis=null;
-el('report').textContent='Waiting for provider market data.';
+
+el('report').textContent=
+'Waiting for provider market data.';
+
 msg('NO VERIFIED SIGNAL');
 }
 
 function demo(){
+
 stopped=false;
+
 disconnectLive();
+
 el('core').style.animation='';
+
+el('scannerStatus').textContent=
+'Scanner idle - emergency stop reset';
+
 msg('Demo preview active');
 }
 
-function scan(){
-latestAnalysis=null;
+function formatReport(result){
 
-if(stopped){
-msg('Emergency stop active');
-return null;
-}
-
-if(!checkEngine()){
-el('report').textContent='analysis.js could not be loaded.';
-msg('Analysis engine unavailable');
-return null;
-}
-
-if(!connected || !latestMarketData){
-el('report').textContent='Connect Forex or Crypto first. Simulated charts cannot be analyzed.';
-msg('NO TRADE - Provider data required');
-return null;
-}
-
-try{
-
-const result=window.OrinAnalysis.analyze(latestMarketData);
-
-latestAnalysis=result;
+if(!result)return 'No analysis available.';
 
 if(!result.success){
-el('report').textContent='NO TRADE\nReason: '+result.reason;
-msg('NO TRADE');
-return result;
+
+return [
+'PAIR: '+(result.symbol||'--'),
+'TIMEFRAME: '+(result.timeframe||'--'),
+'NO TRADE',
+'Reason: '+(result.reason||'Analysis unavailable')
+].join('\n');
+
 }
 
 const format=n=>Number(n).toPrecision(7);
 
-el('report').textContent=[
+return [
 'PAIR: '+result.symbol,
 'TIMEFRAME: '+result.timeframe,
 'SOURCE: '+result.source,
@@ -325,20 +499,62 @@ el('report').textContent=[
 'Technical bias only.',
 'Prediction not verified.'
 ].join('\n');
+}
 
-msg(result.bias+' - NOT A CONFIRMED SIGNAL');
+function scan(){
+
+latestAnalysis=null;
+
+if(stopped){
+msg('Emergency stop active');
+return null;
+}
+
+if(!checkEngine()){
+el('report').textContent='analysis.js could not be loaded.';
+msg('Analysis engine unavailable');
+return null;
+}
+
+if(!connected || !latestMarketData){
+
+el('report').textContent=
+'Connect Forex or Crypto first. Simulated charts cannot be analyzed.';
+
+msg('NO TRADE - Provider data required');
+
+return null;
+}
+
+try{
+
+const result=
+window.OrinAnalysis.analyze(latestMarketData);
+
+latestAnalysis=result;
+
+el('report').textContent=formatReport(result);
+
+msg(result.success
+?result.bias+' - NOT A CONFIRMED SIGNAL'
+:'NO TRADE');
 
 return result;
 
 }catch(e){
+
 latestAnalysis=null;
-el('report').textContent='Analysis error: '+e.message;
+
+el('report').textContent='Analysis error';
+
 msg('NO TRADE');
+
 return null;
 }
 }
 
 function voice(){
+
 if(stopped)return msg('Emergency stop active');
 
 const lang=el('lang').value;
@@ -349,11 +565,15 @@ const result=scan();
 let message;
 
 if(result){
+
 message=bn?result.voiceBN:result.voiceEN;
+
 }else{
+
 message=bn
 ?'অরিন মার্কেট বিশ্লেষণ প্রস্তুত নয়। কোনো যাচাইকৃত সিগন্যাল নেই।'
 :'ORIN analysis unavailable. No verified signal.';
+
 }
 
 const api=bridge();
@@ -366,8 +586,11 @@ msg('Android voice unavailable');
 }
 
 function stop(){
+
 stopped=true;
-disconnectLive();
+
+disconnectLive(false);
+
 el('core').style.animation='none';
 
 const api=bridge();
@@ -376,13 +599,22 @@ if(api && typeof api.stopVoice==='function'){
 api.stopVoice();
 }
 
+el('scannerStatus').textContent=
+'EMERGENCY STOP ACTIVE';
+
+el('scannerResult').textContent=
+'Scanner disabled. Select DEMO to reset.';
+
 msg('Emergency stop active');
 }
 
 function themeChange(){
+
 const c=themes[el('theme').value];
 
-el('terminal').classList.toggle('animated',c==='rgb');
+el('terminal').classList.toggle(
+'animated',c==='rgb'
+);
 
 document.documentElement.style.setProperty(
 '--neon',
@@ -393,52 +625,91 @@ c==='rgb'?'#ff25cc':c
 const riskIds=['profit','loss','limit'];
 
 function saveRisk(){
-const values=riskIds.map(id=>Number(el(id).value));
 
-if(values.some(v=>!Number.isFinite(v)||v<=0)||!Number.isInteger(values[2])){
-el('risk').textContent='Enter valid positive limits';
+const values=riskIds.map(
+id=>Number(el(id).value)
+);
+
+if(
+values.some(v=>!Number.isFinite(v)||v<=0)||
+!Number.isInteger(values[2])
+){
+
+el('risk').textContent=
+'Enter valid positive limits';
+
 return;
 }
 
 try{
-localStorage.setItem('orinRisk',JSON.stringify(values));
-el('risk').textContent='Saved locally - not enforced by broker';
+
+localStorage.setItem(
+'orinRisk',
+JSON.stringify(values)
+);
+
+el('risk').textContent=
+'Saved locally - not enforced by broker';
+
 }catch(e){
-el('risk').textContent='Unable to save settings';
+
+el('risk').textContent=
+'Unable to save settings';
+
 }
 }
 
 function marketChange(){
+
 disconnectLive(false);
-options('pair',markets[el('market').value]);
+
+options(
+'pair',
+markets[el('market').value]
+);
+
 drawDemo();
 }
 
 function selectionChanged(){
+
 if(live){
+
 disconnectLive(false);
+
 el('charts').replaceChildren();
-el('chartMode').textContent='Selection changed - reconnect live';
+
+el('chartMode').textContent=
+'Selection changed - reconnect live';
+
 }else{
+
+stopScanner();
 clearAnalysis();
 drawDemo();
+
 }
 }
 
 function chart(name,rows,wide=false){
+
 const box=document.createElement('div');
+
 box.className='chart';
 
 if(wide)box.style.gridColumn='1 / -1';
 
 const title=document.createElement('small');
+
 title.textContent=name;
 
 const canvas=document.createElement('canvas');
+
 canvas.width=600;
 canvas.height=300;
 
 box.append(title,canvas);
+
 el('charts').append(box);
 
 const x=canvas.getContext('2d');
@@ -448,31 +719,43 @@ x.fillRect(0,0,600,300);
 x.strokeStyle='#202838';
 
 for(let y=25;y<300;y+=50){
+
 x.beginPath();
 x.moveTo(0,y);
 x.lineTo(600,y);
 x.stroke();
+
 }
 
 const data=rows.slice(-60);
 
 if(!data.length)return;
 
-const high=Math.max(...data.map(r=>Number(r[2])));
-const low=Math.min(...data.map(r=>Number(r[3])));
+const high=Math.max(
+...data.map(r=>Number(r[2]))
+);
+
+const low=Math.min(
+...data.map(r=>Number(r[3]))
+);
+
 const range=high-low || 1;
 
 const Y=v=>280-(Number(v)-low)/range*260;
+
 const step=580/data.length;
 
 data.forEach((r,i)=>{
+
 const o=Number(r[1]);
 const h=Number(r[2]);
 const l=Number(r[3]);
 const c=Number(r[4]);
+
 const a=10+i*step+step/2;
 
-x.strokeStyle=x.fillStyle=c>=o?'#00e99a':'#ff4268';
+x.strokeStyle=x.fillStyle=
+c>=o?'#00e99a':'#ff4268';
 
 x.beginPath();
 x.moveTo(a,Y(h));
@@ -485,21 +768,34 @@ Math.min(Y(o),Y(c)),
 step*.6,
 Math.max(2,Math.abs(Y(o)-Y(c)))
 );
+
 });
 }
 
 function drawDemo(){
-el('chartMode').textContent='SIMULATED CHARTS - NOT LIVE DATA';
+
+el('chartMode').textContent=
+'SIMULATED CHARTS - NOT LIVE DATA';
+
 el('charts').replaceChildren();
 
-const names=[el('pair').value,'GBP/USD','BTC/USDT','XAU/USD'];
+const names=[
+el('pair').value,
+'GBP/USD',
+'BTC/USDT',
+'XAU/USD'
+];
 
 names.forEach(name=>{
+
 let p=100;
+
 const rows=[];
 
 for(let i=0;i<30;i++){
+
 const o=p;
+
 const c=o+(Math.random()-.5)*5;
 
 rows.push([
@@ -509,20 +805,30 @@ Math.min(o,c)-1,c
 ]);
 
 p=c;
+
 }
 
-chart(name+' | '+el('frame').value+' DEMO',rows);
+chart(
+name+' | '+el('frame').value+' DEMO',
+rows
+);
+
 });
 }
 
 function disconnectLive(redraw=true){
+
+stopScanner();
+
 generation++;
+
 live=false;
 connected=false;
 busy=false;
 provider='';
 
 clearInterval(timer);
+
 timer=null;
 
 clearAnalysis();
@@ -530,13 +836,18 @@ clearAnalysis();
 el('liveStatus').textContent='Disconnected';
 el('forexStatus').textContent='Disconnected';
 el('cryptoStatus').textContent='Disconnected';
+
 el('forexApi').textContent='Forex API: Offline';
 el('cryptoApi').textContent='Crypto API: Offline';
+
 el('price').textContent='--';
+
 el('updated').textContent='No live data';
 
 el('charts').replaceChildren();
-el('chartMode').textContent='MARKET DATA DISCONNECTED';
+
+el('chartMode').textContent=
+'MARKET DATA DISCONNECTED';
 
 if(redraw)drawDemo();
 }
@@ -544,7 +855,9 @@ if(redraw)drawDemo();
 function connectLive(type){
 
 if(stopped){
+
 msg('Emergency stop active. Select DEMO to reset.');
+
 return;
 }
 
@@ -553,49 +866,86 @@ disconnectLive(false);
 const api=bridge();
 
 if(!api){
-el('liveStatus').textContent='Android engine unavailable';
+
+el('liveStatus').textContent=
+'Android engine unavailable';
+
 return;
 }
 
 if(type==='Forex'){
 
 if(typeof api.getForexCandles!=='function'){
-el('forexStatus').textContent='Forex engine unavailable';
+
+el('forexStatus').textContent=
+'Forex engine unavailable';
+
 return;
 }
 
-if(typeof api.hasForexKey==='function'&&!api.hasForexKey()){
-el('forexStatus').textContent='Configure API key first';
+if(
+typeof api.hasForexKey==='function' &&
+!api.hasForexKey()
+){
+
+el('forexStatus').textContent=
+'Configure API key first';
+
 return;
 }
 }
 
-if(type==='Crypto'&&typeof api.getCryptoCandles!=='function'){
-el('cryptoStatus').textContent='Crypto engine unavailable';
+if(
+type==='Crypto' &&
+typeof api.getCryptoCandles!=='function'
+){
+
+el('cryptoStatus').textContent=
+'Crypto engine unavailable';
+
+return;
+}
+
+if(Date.now()-lastRequestAt<60000){
+
+el('liveStatus').textContent=
+'Request cooldown. Wait 60 seconds before reconnecting.';
+
 return;
 }
 
 if(el('market').value!==type){
+
 el('market').value=type;
+
 options('pair',markets[type]);
+
 }
 
-if(type==='Forex'&&el('frame').value==='M3'){
+if(
+type==='Forex' &&
+el('frame').value==='M3'
+){
+
 el('frame').value='M5';
+
 msg('Forex M3 unavailable. M5 selected.');
+
 }
 
 provider=type;
+
 live=true;
 
 el('charts').replaceChildren();
-el('chartMode').textContent='Connecting to '+type+' provider';
-el('liveStatus').textContent='Connecting...';
 
-timer=setInterval(
-refreshLive,
-type==='Forex'?60000:30000
-);
+el('chartMode').textContent=
+'Connecting to '+type+' provider';
+
+el('liveStatus').textContent=
+'Connecting...';
+
+timer=setInterval(refreshLive,60000);
 
 refreshLive();
 }
@@ -615,6 +965,8 @@ try{
 
 const api=bridge();
 
+lastRequestAt=Date.now();
+
 const raw=type==='Forex'
 ?api.getForexCandles(pair,frame)
 :api.getCryptoCandles(pair,frame);
@@ -624,7 +976,7 @@ if(token!==generation)return;
 const data=JSON.parse(raw);
 
 if(data.success!==true){
-throw new Error(data.error||'Provider error');
+throw new Error('Provider request failed');
 }
 
 const expectedSource=type==='Forex'
@@ -652,7 +1004,9 @@ r[2]>=Math.max(r[1],r[4])&&
 r[3]<=Math.min(r[1],r[4])
 )
 .sort((a,b)=>a[0]-b[0])
-.filter((r,i,a)=>i===0||r[0]!==a[i-1][0]);
+.filter((r,i,a)=>
+i===0||r[0]!==a[i-1][0]
+);
 
 if(!rows.length){
 throw new Error('Invalid candle data');
@@ -663,7 +1017,10 @@ throw new Error('Timeframe mismatch');
 }
 
 if(data.symbol){
-const normalize=s=>String(s).toUpperCase().replace(/[^A-Z0-9]/g,'');
+
+const normalize=s=>
+String(s).toUpperCase().replace(/[^A-Z0-9]/g,'');
+
 if(normalize(data.symbol)!==normalize(pair)){
 throw new Error('Symbol mismatch');
 }
@@ -693,20 +1050,27 @@ const last=rows[rows.length-1];
 el('price').textContent=String(last[4]);
 
 el('updated').textContent=
-Number.isFinite(latestMarketData.receivedAt)&&latestMarketData.receivedAt>0
+Number.isFinite(latestMarketData.receivedAt)&&
+latestMarketData.receivedAt>0
 ?'Received: '+new Date(latestMarketData.receivedAt).toLocaleTimeString()
 :'Provider receipt time unavailable';
 
-el('chartMode').textContent='PROVIDER MARKET DATA - MAY BE DELAYED';
+el('chartMode').textContent=
+'PROVIDER MARKET DATA - MAY BE DELAYED';
 
-el('liveStatus').textContent='Connected: '+data.source;
+el('liveStatus').textContent=
+'Connected: '+data.source;
 
 if(type==='Forex'){
+
 el('forexStatus').textContent='Connected';
 el('forexApi').textContent='Forex API: Connected';
+
 }else{
+
 el('cryptoStatus').textContent='Connected';
 el('cryptoApi').textContent='Crypto API: Connected';
+
 }
 
 scan();
@@ -716,18 +1080,358 @@ scan();
 disconnectLive(false);
 
 el('charts').replaceChildren();
-el('chartMode').textContent='MARKET DATA UNAVAILABLE';
-el('liveStatus').textContent='API ERROR: '+e.message;
+
+el('chartMode').textContent=
+'MARKET DATA UNAVAILABLE';
+
+el('liveStatus').textContent=
+'API ERROR: '+e.message;
 
 msg('NO VERIFIED SIGNAL');
 
 }finally{
+
 busy=false;
+
 }
 }
 
+/* ORIN V5 SCANNER INTEGRATION */
+
+function scannerMarketChange(){
+
+stopScanner();
+
+const market=el('scannerMarket').value;
+
+options(
+'scannerFrame',
+market==='Forex'
+?frames.filter(f=>f!=='M3')
+:frames
+);
+
+const container=el('scannerPairs');
+
+container.replaceChildren();
+
+markets[market].forEach((pair,i)=>{
+
+const label=document.createElement('label');
+
+const input=document.createElement('input');
+
+input.type='checkbox';
+input.value=pair;
+input.checked=i<3;
+
+input.addEventListener(
+'change',
+()=>stopScanner()
+);
+
+label.append(
+input,
+document.createTextNode(' '+pair)
+);
+
+container.append(label);
+
+});
+}
+
+function selectPairs(value){
+
+stopScanner();
+
+el('scannerPairs')
+.querySelectorAll('input')
+.forEach(input=>input.checked=value);
+
+}
+
+function updateScannerState(){
+
+const s=scannerModule();
+
+if(!s)return;
+
+const state=s.getStatus();
+
+el('startScannerButton').disabled=
+state.running || stopped;
+
+el('scanCount').textContent=
+String(state.historyCount);
+
+if(!state.running){
+
+clearInterval(scannerUiTimer);
+
+scannerUiTimer=null;
+
+}
+}
+
+function startScanner(){
+
+if(stopped){
+
+el('scannerStatus').textContent=
+'Emergency stop active. Select DEMO to reset.';
+
+return;
+}
+
+if(!checkEngine()||!checkScanner()){
+
+el('scannerStatus').textContent=
+'Required analysis modules unavailable';
+
+return;
+}
+
+const s=scannerModule();
+
+if(s.getStatus().running){
+
+el('scannerStatus').textContent=
+'Scanner already running';
+
+return;
+}
+
+const market=el('scannerMarket').value;
+
+const frame=el('scannerFrame').value;
+
+const pairs=Array.from(
+el('scannerPairs')
+.querySelectorAll('input:checked')
+).map(input=>input.value);
+
+if(!pairs.length){
+
+el('scannerStatus').textContent=
+'Select at least one market pair';
+
+return;
+}
+
+const api=bridge();
+
+if(!api){
+
+el('scannerStatus').textContent=
+'Android engine unavailable';
+
+return;
+}
+
+if(
+market==='Forex' &&
+typeof api.hasForexKey==='function' &&
+!api.hasForexKey()
+){
+
+el('scannerStatus').textContent=
+'Configure Forex API key first';
+
+return;
+}
+
+disconnectLive(false);
+
+if(Date.now()-lastRequestAt<60000){
+
+el('scannerStatus').textContent=
+'Request cooldown. Wait 60 seconds before starting.';
+
+return;
+}
+
+el('chartMode').textContent=
+'AUTOMATIC SCANNER MODE - CHART POLLING PAUSED';
+
+el('scannerResult').textContent=
+'Waiting for provider analysis...';
+
+const settings={
+
+market:market,
+
+frame:frame,
+
+pairs:pairs,
+
+interval:Number(el('scannerInterval').value),
+
+voice:el('scannerVoice').checked,
+
+lang:el('scannerLang').value,
+
+onStatus:message=>{
+
+if(message.startsWith('Scanning ')){
+lastRequestAt=Date.now();
+}
+
+el('scannerStatus').textContent=message;
+
+},
+
+onResult:result=>{
+
+el('scannerResult').textContent=
+formatReport(result);
+
+renderHistory();
+
+}
+
+};
+
+try{
+
+const response=s.start(settings);
+
+if(!response.success){
+
+el('scannerStatus').textContent=
+response.error||'Scanner could not start';
+
+return;
+}
+
+el('scannerStatus').textContent=
+'SCANNER ACTIVE | '+
+response.market+' | '+
+response.frame+' | '+
+response.pairs+' pairs';
+
+updateScannerState();
+
+clearInterval(scannerUiTimer);
+
+scannerUiTimer=setInterval(
+updateScannerState,
+1000
+);
+
+el('scannerPanel').scrollIntoView({
+behavior:'smooth',
+block:'start'
+});
+
+}catch(e){
+
+stopScanner();
+
+el('scannerStatus').textContent=
+'Scanner initialization failed';
+
+}
+}
+
+function stopScanner(){
+
+const s=scannerModule();
+
+if(s && typeof s.stop==='function'){
+
+try{
+s.stop(false);
+}catch(e){}
+
+}
+
+clearInterval(scannerUiTimer);
+
+scannerUiTimer=null;
+
+if(el('scannerStatus')){
+
+el('scannerStatus').textContent=
+stopped
+?'EMERGENCY STOP ACTIVE'
+:'Scanner stopped';
+
+}
+
+if(el('startScannerButton')){
+
+el('startScannerButton').disabled=stopped;
+
+}
+}
+
+function renderHistory(){
+
+const s=scannerModule();
+
+const box=el('scannerHistory');
+
+box.replaceChildren();
+
+if(!s){
+
+box.textContent='Scanner module unavailable';
+
+return;
+}
+
+const records=s.getHistory();
+
+el('scanCount').textContent=
+String(records.length);
+
+if(!records.length){
+
+box.textContent='No analysis history.';
+
+return;
+}
+
+records.forEach(item=>{
+
+const row=document.createElement('div');
+
+row.className='history-item';
+
+row.textContent=[
+new Date(item.scannedAt).toLocaleString(),
+(item.symbol||'--')+' | '+(item.timeframe||'--'),
+item.bias||'NO TRADE',
+item.success
+?'RSI: '+Number(item.rsi).toFixed(2)
+:'Reason: '+(item.reason||'Unavailable'),
+'Unverified technical analysis'
+].join('\n');
+
+box.append(row);
+
+});
+}
+
+function clearScannerHistory(){
+
+const s=scannerModule();
+
+if(s){
+
+s.clearHistory();
+
+renderHistory();
+
+}
+}
+
+/* INITIALIZATION */
+
 options('market',Object.keys(markets));
+
 options('frame',frames);
+
 options('theme',Object.keys(themes));
 
 options('expiry',[
@@ -742,17 +1446,58 @@ options('expiry',[
 
 marketChange();
 
+scannerMarketChange();
+
 try{
-const saved=JSON.parse(localStorage.getItem('orinRisk'));
+
+const saved=JSON.parse(
+localStorage.getItem('orinRisk')
+);
 
 if(Array.isArray(saved)&&saved.length===3){
-riskIds.forEach((id,i)=>el(id).value=saved[i]);
+
+riskIds.forEach(
+(id,i)=>el(id).value=saved[i]
+);
+
 }
+
 }catch(e){}
 
 document.addEventListener(
 'DOMContentLoaded',
-checkEngine
+()=>{
+
+checkEngine();
+
+checkScanner();
+
+renderHistory();
+
+updateScannerState();
+
+}
+);
+
+document.addEventListener(
+'visibilitychange',
+()=>{
+
+if(document.hidden){
+
+disconnectLive(false);
+
+el('scannerStatus').textContent=
+'Paused because app is hidden';
+
+}
+
+}
+);
+
+window.addEventListener(
+'pagehide',
+()=>disconnectLive(false)
 );
 
 </script>
