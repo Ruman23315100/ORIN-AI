@@ -581,3 +581,138 @@
     window.addEventListener("load", upgrade, {once:true});
   }
 })();
+/* ORIN AI V9.5.1 Adaptive Screen Terminal */
+(function () {
+  function fitTerminal() {
+    const t = document.getElementById("orinGlobalTerminal");
+    if (!t || document.getElementById("orinFitStyle")) return;
+
+    const s = document.createElement("style");
+    s.id = "orinFitStyle";
+
+    s.textContent = `
+      #orinGlobalTerminal.orin-expanded {
+        position:fixed !important;
+        inset:0 !important;
+        width:100% !important;
+        height:100dvh !important;
+        max-height:100dvh !important;
+        padding:24px 0 12px !important;
+        margin:0 !important;
+        border:0 !important;
+        border-radius:0 !important;
+        overflow:hidden !important;
+        box-sizing:border-box;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-header {
+        flex:0 0 auto;
+        padding:4px 6px;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-layout {
+        flex:1 1 0;
+        min-height:0;
+        overflow:hidden;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-center {
+        display:flex;
+        flex-direction:column;
+        min-height:0;
+        overflow:hidden;
+      }
+
+      #orinGlobalTerminal.orin-expanded #ogChartHost,
+      #orinGlobalTerminal.orin-expanded #charts {
+        display:flex !important;
+        flex:1 1 0;
+        flex-direction:column;
+        min-height:0;
+        overflow:hidden;
+      }
+
+      #orinGlobalTerminal.orin-expanded .orin-pro-chart {
+        display:flex !important;
+        flex-direction:column;
+        flex:1 1 0;
+        min-height:0 !important;
+        height:auto !important;
+        padding:4px !important;
+        overflow:hidden;
+      }
+
+      #orinGlobalTerminal.orin-expanded canvas {
+        flex:1 1 0 !important;
+        height:0 !important;
+        min-height:0 !important;
+        max-height:100% !important;
+        width:100% !important;
+        touch-action:none;
+      }
+
+      #orinGlobalTerminal.orin-expanded button {
+        font-size:10px !important;
+        padding:4px 6px !important;
+        margin:1px !important;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-footer {
+        flex:0 0 auto;
+        padding:3px 6px;
+        font-size:10px;
+      }
+
+      @media (orientation:landscape) {
+        #orinGlobalTerminal.orin-expanded .og-layout {
+          grid-template-columns:
+            20% minmax(0,1fr) 19%;
+        }
+
+        #orinGlobalTerminal.orin-expanded .og-watch,
+        #orinGlobalTerminal.orin-expanded .og-analysis {
+          display:block !important;
+          min-height:0;
+          overflow:auto;
+        }
+      }
+
+      @media (orientation:portrait) {
+        #orinGlobalTerminal.orin-expanded .og-layout {
+          grid-template-columns:minmax(0,1fr);
+          position:relative;
+        }
+
+        #orinGlobalTerminal.orin-expanded .og-watch,
+        #orinGlobalTerminal.orin-expanded .og-analysis {
+          display:none;
+        }
+
+        #orinGlobalTerminal.orin-expanded .og-watch.og-open,
+        #orinGlobalTerminal.orin-expanded .og-analysis.og-open {
+          display:block;
+          position:absolute;
+          inset:0 0 auto 0;
+          max-height:70%;
+          overflow:auto;
+          z-index:10;
+        }
+      }
+    `;
+
+    document.head.appendChild(s);
+
+    const footer = t.querySelector(".og-footer span");
+    if (footer) footer.textContent = "ORIN AI V9.5.1";
+
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  if (document.readyState === "complete") {
+    fitTerminal();
+  } else {
+    window.addEventListener("load", fitTerminal, {
+      once:true
+    });
+  }
+})();
