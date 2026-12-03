@@ -1,0 +1,415 @@
+/* ========================================
+   ORIN AI V9
+   Signature Luxury Design Engine
+   ======================================== */
+
+:root {
+  --v9-bg: #080e1c;
+  --v9-panel: #14243b;
+  --v9-primary: #38bdf8;
+  --v9-secondary: #2563eb;
+  --v9-accent: #34d399;
+  --v9-gold: #f5c76b;
+  --v9-text: #f8fafc;
+  --v9-muted: #94a3b8;
+  --v9-border: rgba(56,189,248,.25);
+  --v9-danger: #fb7185;
+}
+
+/* 01 - Ocean Elite */
+
+[data-v9-theme="ocean"] {
+  --v9-bg: #06121f;
+  --v9-panel: #102b42;
+  --v9-primary: #38bdf8;
+  --v9-secondary: #2563eb;
+  --v9-accent: #34d399;
+  --v9-gold: #f5c76b;
+}
+
+/* 02 - Galaxy Pro */
+
+[data-v9-theme="galaxy"] {
+  --v9-bg: #10091f;
+  --v9-panel: #261840;
+  --v9-primary: #a78bfa;
+  --v9-secondary: #7c3aed;
+  --v9-accent: #22d3ee;
+  --v9-gold: #f472b6;
+}
+
+/* 03 - Royal Gold */
+
+[data-v9-theme="royal"] {
+  --v9-bg: #100e09;
+  --v9-panel: #292316;
+  --v9-primary: #facc15;
+  --v9-secondary: #b45309;
+  --v9-accent: #34d399;
+  --v9-gold: #fde68a;
+}
+
+/* 04 - Arctic Premium */
+
+[data-v9-theme="arctic"] {
+  --v9-bg: #eaf4ff;
+  --v9-panel: #ffffff;
+  --v9-primary: #0284c7;
+  --v9-secondary: #4338ca;
+  --v9-accent: #059669;
+  --v9-gold: #b45309;
+  --v9-text: #10243b;
+  --v9-muted: #475569;
+}
+
+/* 05 - Ruby Fusion */
+
+[data-v9-theme="ruby"] {
+  --v9-bg: #190910;
+  --v9-panel: #351424;
+  --v9-primary: #fb7185;
+  --v9-secondary: #be123c;
+  --v9-accent: #a78bfa;
+  --v9-gold: #fbbf24;
+}
+
+/* 06 - Emerald Pro */
+
+[data-v9-theme="emerald"] {
+  --v9-bg: #051713;
+  --v9-panel: #10372d;
+  --v9-primary: #34d399;
+  --v9-secondary: #047857;
+  --v9-accent: #22d3ee;
+  --v9-gold: #fde047;
+}
+
+/* 07 - Sunset Ultra */
+
+[data-v9-theme="sunset"] {
+  --v9-bg: #1b1010;
+  --v9-panel: #382020;
+  --v9-primary: #fb923c;
+  --v9-secondary: #db2777;
+  --v9-accent: #facc15;
+  --v9-gold: #fde68a;
+}
+
+/* 08 - Titanium RGB */
+
+[data-v9-theme="titanium"] {
+  --v9-bg: #090b10;
+  --v9-panel: #202632;
+  --v9-primary: #67e8f9;
+  --v9-secondary: #818cf8;
+  --v9-accent: #4ade80;
+  --v9-gold: #cbd5e1;
+}
+
+/* 09 - Neon Pink */
+
+[data-v9-theme="pink"] {
+  --v9-bg: #130719;
+  --v9-panel: #32143d;
+  --v9-primary: #f472b6;
+  --v9-secondary: #c026d3;
+  --v9-accent: #22d3ee;
+  --v9-gold: #f9a8d4;
+}
+
+/* 10 - Sapphire Blue */
+
+[data-v9-theme="sapphire"] {
+  --v9-bg: #070d24;
+  --v9-panel: #142650;
+  --v9-primary: #60a5fa;
+  --v9-secondary: #4338ca;
+  --v9-accent: #2dd4bf;
+  --v9-gold: #fbbf24;
+}
+
+/* 11 - Diamond Luxury */
+
+[data-v9-theme="diamond"] {
+  --v9-bg: #0b111a;
+  --v9-panel: #233043;
+  --v9-primary: #e2e8f0;
+  --v9-secondary: #64748b;
+  --v9-accent: #38bdf8;
+  --v9-gold: #fcd34d;
+}
+
+/* 12 - Aurora Intelligence */
+
+[data-v9-theme="aurora"] {
+  --v9-bg: #07151e;
+  --v9-panel: #173344;
+  --v9-primary: #2dd4bf;
+  --v9-secondary: #8b5cf6;
+  --v9-accent: #38bdf8;
+  --v9-gold: #f0abfc;
+}
+
+/* Application Foundation */
+
+body.orin-v9 {
+  margin: 0;
+  background: var(--v9-bg);
+  color: var(--v9-text);
+  font-family: system-ui, sans-serif;
+  padding-bottom: 90px;
+  transition: background .25s, color .25s;
+}
+
+.orin-v9 * {
+  box-sizing: border-box;
+}
+
+.v9-shell {
+  width: 100%;
+  max-width: 1600px;
+  margin: auto;
+  padding: 14px;
+}
+
+/* Premium Header */
+
+.v9-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--v9-panel);
+  border: 1px solid var(--v9-border);
+}
+
+.v9-brand {
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: var(--v9-primary);
+}
+
+.v9-subtitle {
+  color: var(--v9-muted);
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+/* Premium Cards */
+
+.v9-card {
+  padding: 18px;
+  margin: 12px 0;
+  border-radius: 20px;
+  background: var(--v9-panel);
+  border: 1px solid var(--v9-border);
+  box-shadow: 0 8px 24px rgba(0,0,0,.18);
+}
+
+.v9-hero {
+  padding: 24px;
+  border-radius: 24px;
+  margin: 14px 0;
+  background: linear-gradient(
+    135deg,
+    var(--v9-panel),
+    var(--v9-bg)
+  );
+  border: 1px solid var(--v9-primary);
+}
+
+.v9-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--v9-text);
+}
+
+.v9-muted {
+  color: var(--v9-muted);
+  font-size: 12px;
+}
+
+.v9-gold {
+  color: var(--v9-gold);
+}
+
+.v9-profit {
+  color: var(--v9-accent);
+}
+
+.v9-loss {
+  color: var(--v9-danger);
+}
+
+/* Dashboard Grid */
+
+.v9-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+}
+
+.v9-stat {
+  padding: 15px;
+  border-radius: 16px;
+  background: var(--v9-panel);
+  border: 1px solid var(--v9-border);
+  min-width: 0;
+}
+
+.v9-stat-value {
+  font-size: 24px;
+  font-weight: 800;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* Premium Buttons */
+
+.v9-button {
+  min-height: 46px;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(
+    135deg,
+    var(--v9-primary),
+    var(--v9-secondary)
+  );
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v9-button:active {
+  transform: scale(.98);
+}
+
+.v9-button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+/* Page Navigation */
+
+.v9-page[hidden] {
+  display: none !important;
+}
+
+.v9-page {
+  animation: v9-enter .2s ease;
+}
+
+@keyframes v9-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Five Main Navigation Tabs */
+
+.v9-navigation {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 900;
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 3px;
+  padding: 8px 4px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  background: var(--v9-panel);
+  border-top: 1px solid var(--v9-border);
+  box-shadow: 0 -5px 25px rgba(0,0,0,.2);
+}
+
+.v9-nav-item {
+  background: transparent;
+  border: none;
+  color: var(--v9-muted);
+  border-radius: 12px;
+  padding: 8px 2px;
+  min-height: 52px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.v9-nav-item.active {
+  color: var(--v9-primary);
+  background: var(--v9-bg);
+}
+
+.v9-nav-icon {
+  display: block;
+  font-size: 21px;
+  margin-bottom: 4px;
+}
+
+/* AI Companion */
+
+.v9-ai-avatar {
+  width: 85px;
+  height: 85px;
+  margin: 15px auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--v9-panel);
+  border: 2px solid var(--v9-primary);
+  box-shadow: 0 0 22px var(--v9-border);
+  overflow: hidden;
+}
+
+.v9-ai-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Accessibility */
+
+.orin-v9 :focus-visible {
+  outline: 2px solid var(--v9-primary);
+  outline-offset: 3px;
+}
+
+/* Landscape and Tablet */
+
+@media (min-width: 768px) {
+  .v9-grid {
+    grid-template-columns: repeat(4,minmax(0,1fr));
+  }
+
+  .v9-shell {
+    padding: 22px;
+  }
+
+  .v9-navigation {
+    max-width: 850px;
+    margin: auto;
+    border-radius: 18px 18px 0 0;
+  }
+}
+
+/* Reduced Motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .orin-v9 *,
+  .orin-v9 *::before,
+  .orin-v9 *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* END ORIN AI V9 DESIGN ENGINE */
