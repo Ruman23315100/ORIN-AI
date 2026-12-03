@@ -26,12 +26,20 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var voiceReady = false
 
-    @Volatile
-    private var forexKey = ""
+    private val secureStorage by lazy {
+    OrinSecureStorage(applicationContext)
+}
+
+@Volatile
+private var forexKey = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
+forexKey = try {
+    secureStorage.loadKey("forex")
+} catch (e: Exception) {
+    ""
+}
         tts = TextToSpeech(this) { status ->
             voiceReady = status == TextToSpeech.SUCCESS
         }
@@ -141,16 +149,19 @@ class MainActivity : Activity() {
                             .trim()
 
                         if (key.isNotEmpty()) {
-                            forexKey = key
-                            notifyUser(
-                                "Forex key set for this session"
-                            )
-                        } else {
-                            notifyUser("API key is empty")
-                        }
+    if (secureStorage.saveKey("forex", key)) {
+        forexKey = key
+        notifyUser("Forex API key securely saved")
+    } else {
+        notifyUser("Secure key storage failed")
+    }
+} else {
+    notifyUser("API key is empty")
+}
 
-                        input.text.clear()
+input.text.clear()
                     }
+                            
                     .setNegativeButton("CANCEL", null)
                     .show()
             }
@@ -162,9 +173,19 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun clearForexKey() {
-            forexKey = ""
+    fun clearForexKey() {
+    if (secureStorage.removeKey("forex")) {
+        forexKey = ""
+        runOnUiThread {
+            notifyUser("Forex API key disconnected")
         }
+    } else {
+        runOnUiThread {
+            notifyUser("Key removal failed")
+        }
+    }
+}
+        
 
         @JavascriptInterface
         fun getCryptoCandles(
