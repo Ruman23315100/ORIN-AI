@@ -4,7 +4,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORIN AI V3</title>
+<title>ORIN AI V4</title>
+<script src="analysis.js" defer></script>
 <style>
 *{box-sizing:border-box}
 :root{--neon:#ff25cc}
@@ -24,18 +25,16 @@ input{width:95%}
 .sell,.stop{background:#67152c}
 .status{color:#00dcff;overflow-wrap:anywhere}
 .core{width:110px;height:110px;border:3px solid var(--neon);border-radius:50%;display:grid;place-items:center;margin:20px auto;box-shadow:0 0 25px var(--neon);animation:pulse 2s infinite}
+.result{background:#080c15;padding:12px;border:1px solid #30374a;border-radius:10px;white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}
 @keyframes pulse{50%{opacity:.5;transform:scale(.95)}}
 @keyframes rgb{0%,100%{border-color:#ff25cc}33%{border-color:#8055ff}66%{border-color:#00dcff}}
 .animated{animation:rgb 3s infinite}
 @media(min-width:700px){.workspace{display:grid;grid-template-columns:3fr 1fr;gap:8px}canvas{height:220px}}
 </style>
-
-<script src="analysis.js" defer></script>
-
 </head>
 <body>
 <main id="terminal">
-<h1>ORIN AI V3</h1>
+<h1>ORIN AI V4</h1>
 <small>ADVANCED TRADING TERMINAL</small>
 
 <section>
@@ -97,16 +96,25 @@ input{width:95%}
 </div>
 
 <section>
-<h3>NEURAL AI SCANNER</h3>
+<h3>ORIN ANALYSIS ENGINE V4</h3>
 <div class="core" id="core">ORIN AI</div>
+
 <select id="lang">
 <option value="bn-BD">বাংলা</option>
 <option value="en-US">English</option>
 </select>
+
 <button onclick="scan()">SCAN</button>
 <button onclick="scan()">ANALYSIS</button>
 <button onclick="voice()">VOICE</button>
+
+<p id="engineStatus" class="status">Checking analysis module...</p>
 <p id="status" class="status">NO VERIFIED SIGNAL</p>
+
+<h3>ANALYSIS REPORT</h3>
+<div id="report" class="result">Waiting for provider market data.</div>
+
+<small>Rule-based technical analysis. Not a confirmed prediction.</small>
 </section>
 
 <section>
@@ -134,7 +142,8 @@ input{width:95%}
 
 <section>
 <h3>API CONNECTION CENTER</h3>
-<p>AI API: Not connected</p>
+<p id="analysisApi">Analysis module: Checking</p>
+<p>External AI API: Not connected</p>
 <p id="forexApi">Forex API: Offline</p>
 <p id="cryptoApi">Crypto API: Offline</p>
 <p>Broker API: Offline</p>
@@ -147,7 +156,7 @@ input{width:95%}
 <select id="theme" onchange="themeChange()"></select>
 </section>
 
-<small>ORIN AI V3 | READ-ONLY MARKET TERMINAL</small>
+<small>ORIN AI V4 | READ-ONLY MARKET TERMINAL</small>
 </main>
 
 <script>
@@ -190,6 +199,8 @@ let timer=null;
 let generation=0;
 let busy=false;
 let provider='';
+let latestMarketData=null;
+let latestAnalysis=null;
 
 function options(id,values){
 el(id).replaceChildren();
@@ -206,6 +217,7 @@ return window.OrinAndroid || null;
 
 function configureKey(){
 const api=bridge();
+
 if(api && typeof api.configureForexKey==='function'){
 api.configureForexKey();
 }else{
@@ -215,6 +227,7 @@ el('forexStatus').textContent='Forex settings unavailable';
 
 function checkKey(){
 const api=bridge();
+
 if(api && typeof api.hasForexKey==='function'){
 el('forexStatus').textContent=api.hasForexKey()
 ?'Key configured - connection not verified'
@@ -222,6 +235,28 @@ el('forexStatus').textContent=api.hasForexKey()
 }else{
 el('forexStatus').textContent='Key check unavailable';
 }
+}
+
+function checkEngine(){
+const ready=window.OrinAnalysis &&
+typeof window.OrinAnalysis.analyze==='function';
+
+el('engineStatus').textContent=ready
+?'ORIN V4 RULE-BASED ENGINE READY'
+:'Analysis module not loaded';
+
+el('analysisApi').textContent=ready
+?'Analysis module: Ready'
+:'Analysis module: Offline';
+
+return Boolean(ready);
+}
+
+function clearAnalysis(){
+latestMarketData=null;
+latestAnalysis=null;
+el('report').textContent='Waiting for provider market data.';
+msg('NO VERIFIED SIGNAL');
 }
 
 function demo(){
@@ -232,27 +267,99 @@ msg('Demo preview active');
 }
 
 function scan(){
+latestAnalysis=null;
+
 if(stopped){
 msg('Emergency stop active');
-return;
+return null;
 }
-msg('AI analysis engine not connected. No verified signal.');
+
+if(!checkEngine()){
+el('report').textContent='analysis.js could not be loaded.';
+msg('Analysis engine unavailable');
+return null;
+}
+
+if(!connected || !latestMarketData){
+el('report').textContent='Connect Forex or Crypto first. Simulated charts cannot be analyzed.';
+msg('NO TRADE - Provider data required');
+return null;
+}
+
+try{
+
+const result=window.OrinAnalysis.analyze(latestMarketData);
+
+latestAnalysis=result;
+
+if(!result.success){
+el('report').textContent='NO TRADE\nReason: '+result.reason;
+msg('NO TRADE');
+return result;
+}
+
+const format=n=>Number(n).toPrecision(7);
+
+el('report').textContent=[
+'PAIR: '+result.symbol,
+'TIMEFRAME: '+result.timeframe,
+'SOURCE: '+result.source,
+'TREND: '+result.trend,
+'BIAS: '+result.bias,
+'',
+'Closed candle price: '+format(result.price),
+'EMA 9: '+format(result.ema9),
+'EMA 21: '+format(result.ema21),
+'EMA 50: '+format(result.ema50),
+'RSI 14: '+Number(result.rsi).toFixed(2),
+'MACD: '+format(result.macd.line),
+'MACD Signal: '+format(result.macd.signal),
+'MACD Histogram: '+format(result.macd.histogram),
+'Support: '+format(result.support),
+'Resistance: '+format(result.resistance),
+'Pattern: '+result.pattern,
+'',
+'Candle: '+new Date(result.candleTime).toLocaleString(),
+'Analyzed: '+new Date(result.analyzedAt).toLocaleTimeString(),
+'',
+'Technical bias only.',
+'Prediction not verified.'
+].join('\n');
+
+msg(result.bias+' - NOT A CONFIRMED SIGNAL');
+
+return result;
+
+}catch(e){
+latestAnalysis=null;
+el('report').textContent='Analysis error: '+e.message;
+msg('NO TRADE');
+return null;
+}
 }
 
 function voice(){
 if(stopped)return msg('Emergency stop active');
+
 const lang=el('lang').value;
 const bn=lang==='bn-BD';
 
-const message=connected
-?(bn?'অরিন এ আই প্রস্তুত। মার্কেট ডেটা সংযুক্ত। কোনো যাচাইকৃত সিগন্যাল নেই।':'ORIN AI is ready. Market data connected. No verified signal.')
-:(bn?'অরিন এ আই প্রস্তুত। মার্কেট সংযোগ নেই। কোনো সিগন্যাল নেই।':'ORIN AI is ready. Market offline. No signal.');
+const result=scan();
+
+let message;
+
+if(result){
+message=bn?result.voiceBN:result.voiceEN;
+}else{
+message=bn
+?'অরিন মার্কেট বিশ্লেষণ প্রস্তুত নয়। কোনো যাচাইকৃত সিগন্যাল নেই।'
+:'ORIN analysis unavailable. No verified signal.';
+}
 
 const api=bridge();
 
 if(api && typeof api.speak==='function'){
 api.speak(message,lang);
-msg('Voice requested');
 }else{
 msg('Android voice unavailable');
 }
@@ -264,6 +371,7 @@ disconnectLive();
 el('core').style.animation='none';
 
 const api=bridge();
+
 if(api && typeof api.stopVoice==='function'){
 api.stopVoice();
 }
@@ -273,8 +381,13 @@ msg('Emergency stop active');
 
 function themeChange(){
 const c=themes[el('theme').value];
+
 el('terminal').classList.toggle('animated',c==='rgb');
-document.documentElement.style.setProperty('--neon',c==='rgb'?'#ff25cc':c);
+
+document.documentElement.style.setProperty(
+'--neon',
+c==='rgb'?'#ff25cc':c
+);
 }
 
 const riskIds=['profit','loss','limit'];
@@ -307,6 +420,7 @@ disconnectLive(false);
 el('charts').replaceChildren();
 el('chartMode').textContent='Selection changed - reconnect live';
 }else{
+clearAnalysis();
 drawDemo();
 }
 }
@@ -328,9 +442,9 @@ box.append(title,canvas);
 el('charts').append(box);
 
 const x=canvas.getContext('2d');
+
 x.fillStyle='#080c15';
 x.fillRect(0,0,600,300);
-
 x.strokeStyle='#202838';
 
 for(let y=25;y<300;y+=50){
@@ -347,6 +461,7 @@ if(!data.length)return;
 const high=Math.max(...data.map(r=>Number(r[2])));
 const low=Math.min(...data.map(r=>Number(r[3])));
 const range=high-low || 1;
+
 const Y=v=>280-(Number(v)-low)/range*260;
 const step=580/data.length;
 
@@ -386,7 +501,13 @@ const rows=[];
 for(let i=0;i<30;i++){
 const o=p;
 const c=o+(Math.random()-.5)*5;
-rows.push([i,o,Math.max(o,c)+1,Math.min(o,c)-1,c]);
+
+rows.push([
+i,o,
+Math.max(o,c)+1,
+Math.min(o,c)-1,c
+]);
+
 p=c;
 }
 
@@ -404,6 +525,8 @@ provider='';
 clearInterval(timer);
 timer=null;
 
+clearAnalysis();
+
 el('liveStatus').textContent='Disconnected';
 el('forexStatus').textContent='Disconnected';
 el('cryptoStatus').textContent='Disconnected';
@@ -412,10 +535,14 @@ el('cryptoApi').textContent='Crypto API: Offline';
 el('price').textContent='--';
 el('updated').textContent='No live data';
 
+el('charts').replaceChildren();
+el('chartMode').textContent='MARKET DATA DISCONNECTED';
+
 if(redraw)drawDemo();
 }
 
 function connectLive(type){
+
 if(stopped){
 msg('Emergency stop active. Select DEMO to reset.');
 return;
@@ -431,6 +558,7 @@ return;
 }
 
 if(type==='Forex'){
+
 if(typeof api.getForexCandles!=='function'){
 el('forexStatus').textContent='Forex engine unavailable';
 return;
@@ -464,11 +592,16 @@ el('charts').replaceChildren();
 el('chartMode').textContent='Connecting to '+type+' provider';
 el('liveStatus').textContent='Connecting...';
 
-timer=setInterval(refreshLive,type==='Forex'?60000:30000);
+timer=setInterval(
+refreshLive,
+type==='Forex'?60000:30000
+);
+
 refreshLive();
 }
 
 function refreshLive(){
+
 if(!live||stopped||busy)return;
 
 busy=true;
@@ -479,6 +612,7 @@ const pair=el('pair').value;
 const frame=el('frame').value;
 
 try{
+
 const api=bridge();
 
 const raw=type==='Forex'
@@ -489,32 +623,79 @@ if(token!==generation)return;
 
 const data=JSON.parse(raw);
 
-if(!data.success){
+if(data.success!==true){
 throw new Error(data.error||'Provider error');
+}
+
+const expectedSource=type==='Forex'
+?'Twelve Data'
+:'Binance Spot';
+
+if(data.source!==expectedSource){
+throw new Error('Unexpected market data source');
 }
 
 if(!Array.isArray(data.candles)||!data.candles.length){
 throw new Error('No candle data');
 }
 
-const rows=data.candles.filter(r=>
+const rows=data.candles
+.filter(r=>
 Array.isArray(r)&&r.length>=5&&
-r.slice(1,5).every(v=>Number.isFinite(Number(v)))
-);
+r.slice(0,5).every(v=>
+v!==null&&v!==''&&Number.isFinite(Number(v))
+))
+.map(r=>r.slice(0,5).map(Number))
+.filter(r=>
+r[0]>0&&r[3]>0&&
+r[2]>=Math.max(r[1],r[4])&&
+r[3]<=Math.min(r[1],r[4])
+)
+.sort((a,b)=>a[0]-b[0])
+.filter((r,i,a)=>i===0||r[0]!==a[i-1][0]);
 
-if(!rows.length)throw new Error('Invalid candle data');
+if(!rows.length){
+throw new Error('Invalid candle data');
+}
+
+if(data.timeframe && data.timeframe!==frame){
+throw new Error('Timeframe mismatch');
+}
+
+if(data.symbol){
+const normalize=s=>String(s).toUpperCase().replace(/[^A-Z0-9]/g,'');
+if(normalize(data.symbol)!==normalize(pair)){
+throw new Error('Symbol mismatch');
+}
+}
+
+latestMarketData={
+success:true,
+source:data.source,
+symbol:pair,
+timeframe:frame,
+receivedAt:Number(data.receivedAt),
+candles:rows
+};
 
 connected=true;
 
 el('charts').replaceChildren();
 
-chart(pair+' | '+frame+' | '+data.source,rows,true);
+chart(
+pair+' | '+frame+' | '+data.source,
+rows,
+true
+);
 
 const last=rows[rows.length-1];
 
 el('price').textContent=String(last[4]);
 
-el('updated').textContent='Received: '+new Date(data.receivedAt||Date.now()).toLocaleTimeString();
+el('updated').textContent=
+Number.isFinite(latestMarketData.receivedAt)&&latestMarketData.receivedAt>0
+?'Received: '+new Date(latestMarketData.receivedAt).toLocaleTimeString()
+:'Provider receipt time unavailable';
 
 el('chartMode').textContent='PROVIDER MARKET DATA - MAY BE DELAYED';
 
@@ -528,12 +709,17 @@ el('cryptoStatus').textContent='Connected';
 el('cryptoApi').textContent='Crypto API: Connected';
 }
 
+scan();
+
 }catch(e){
+
 disconnectLive(false);
+
 el('charts').replaceChildren();
 el('chartMode').textContent='MARKET DATA UNAVAILABLE';
 el('liveStatus').textContent='API ERROR: '+e.message;
-msg('No verified signal');
+
+msg('NO VERIFIED SIGNAL');
 
 }finally{
 busy=false;
@@ -543,16 +729,31 @@ busy=false;
 options('market',Object.keys(markets));
 options('frame',frames);
 options('theme',Object.keys(themes));
-options('expiry',['1 Minute','3 Minutes','5 Minutes','15 Minutes','30 Minutes','1 Hour','4 Hours']);
+
+options('expiry',[
+'1 Minute',
+'3 Minutes',
+'5 Minutes',
+'15 Minutes',
+'30 Minutes',
+'1 Hour',
+'4 Hours'
+]);
 
 marketChange();
 
 try{
 const saved=JSON.parse(localStorage.getItem('orinRisk'));
+
 if(Array.isArray(saved)&&saved.length===3){
 riskIds.forEach((id,i)=>el(id).value=saved[i]);
 }
 }catch(e){}
+
+document.addEventListener(
+'DOMContentLoaded',
+checkEngine
+);
 
 </script>
 </body>
