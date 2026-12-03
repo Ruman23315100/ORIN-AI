@@ -482,3 +482,102 @@
   }
 
 })();
+/* ORIN AI V9.5 - Terminal Layout Upgrade */
+(function () {
+  function upgrade() {
+    const t = document.getElementById("orinGlobalTerminal");
+    if (!t || document.getElementById("orinV95Style")) return;
+
+    const style = document.createElement("style");
+    style.id = "orinV95Style";
+    style.textContent = `
+      #orinGlobalTerminal {
+        background:#060d16;
+        border:1px solid #294052;
+        border-radius:6px;
+        color:#e6edf5;
+      }
+      #orinGlobalTerminal .og-header {
+        background:#08111c;
+        padding:7px;
+      }
+      #orinGlobalTerminal .og-layout {
+        grid-template-columns:21% minmax(0,1fr) 19%;
+      }
+      #orinGlobalTerminal .og-watch,
+      #orinGlobalTerminal .og-analysis {
+        display:block;
+        background:#09131e;
+        padding:5px;
+        overflow:auto;
+      }
+      #orinGlobalTerminal button {
+        padding:5px 7px;
+        font-size:11px;
+        border-radius:4px;
+      }
+      #orinGlobalTerminal .og-toolbar {
+        padding:3px;
+        gap:2px;
+      }
+      #orinGlobalTerminal .og-symbol {
+        padding:8px 5px !important;
+      }
+      #orinGlobalTerminal .og-title {
+        font-size:12px;
+      }
+      #orinGlobalTerminal.orin-expanded {
+        position:fixed !important;
+        inset:0 !important;
+        width:100vw !important;
+        height:100dvh !important;
+        z-index:99999;
+        display:flex;
+        flex-direction:column;
+        overflow:auto;
+        padding-top:24px;
+      }
+      #orinGlobalTerminal.orin-expanded .og-layout {
+        flex:1;
+        min-height:0;
+      }
+      #orinGlobalTerminal .og-mobile {
+        display:inline-block;
+      }
+      @media (orientation:portrait) {
+        #orinGlobalTerminal .og-layout {
+          grid-template-columns:minmax(0,1fr);
+        }
+        #orinGlobalTerminal .og-watch,
+        #orinGlobalTerminal .og-analysis {
+          display:none;
+        }
+        #orinGlobalTerminal .og-watch.og-open,
+        #orinGlobalTerminal .og-analysis.og-open {
+          display:block;
+          max-height:240px;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+
+    const header = t.querySelector(".og-header");
+    const button = document.createElement("button");
+    button.textContent = "⛶ Terminal";
+    button.onclick = function () {
+      const expanded = t.classList.toggle("orin-expanded");
+      button.textContent = expanded ? "✕ Close" : "⛶ Terminal";
+      window.dispatchEvent(new Event("resize"));
+    };
+    header.appendChild(button);
+
+    const footer = t.querySelector(".og-footer span");
+    if (footer) footer.textContent = "ORIN AI V9.5";
+  }
+
+  if (document.readyState === "complete") {
+    upgrade();
+  } else {
+    window.addEventListener("load", upgrade, {once:true});
+  }
+})();
