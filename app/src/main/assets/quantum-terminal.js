@@ -552,15 +552,55 @@
       }
 
       @media (orientation: portrait) {
-        #orinGlobalTerminal.orin-expanded .og-layout {
+
+        #orinGlobalTerminal .og-layout {
+          display: grid !important;
           grid-template-columns: minmax(0, 1fr) !important;
+          position: relative !important;
+          width: 100% !important;
         }
 
-        #orinGlobalTerminal.orin-expanded .og-toolbar {
+        #orinGlobalTerminal .og-center {
+          grid-column: 1 / -1 !important;
+          width: 100% !important;
+          min-width: 0 !important;
+        }
+
+        #orinGlobalTerminal #ogChartHost {
+          width: 100% !important;
+          min-width: 0 !important;
+        }
+
+        #orinGlobalTerminal .og-watch,
+        #orinGlobalTerminal .og-analysis {
+          display: none !important;
+        }
+
+        #orinGlobalTerminal .og-watch.og-open,
+        #orinGlobalTerminal .og-analysis.og-open {
+          display: block !important;
+          position: absolute !important;
+          top: 0;
+          left: 0;
+          right: 0;
+          max-height: 75vh;
+          overflow-y: auto;
+          z-index: 100;
+          background: #09141f;
+        }
+
+        #orinGlobalTerminal .og-toolbar {
+          display: flex !important;
           overflow-x: auto !important;
           flex-wrap: nowrap !important;
         }
+
+        #orinGlobalTerminal canvas {
+          max-width: 100% !important;
+        }
       }
+
+        
     `;
 
     document.head.appendChild(adaptiveStyle);
