@@ -493,6 +493,81 @@
       }
       syncQuantum();
     }, 1000);
+    /* ORIN AI V9.7 Adaptive Layout */
+    const adaptiveStyle = document.createElement("style");
+    adaptiveStyle.id = "orinV97Adaptive";
+
+    adaptiveStyle.textContent = `
+      #orinGlobalTerminal.orin-expanded {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        display: flex !important;
+        flex-direction: column !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+        z-index: 99999 !important;
+        border-radius: 0 !important;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-layout {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-center {
+        display: flex !important;
+        flex-direction: column !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+      }
+
+      #orinGlobalTerminal.orin-expanded #ogChartHost {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+      }
+
+      #orinGlobalTerminal.orin-expanded .og-header,
+      #orinGlobalTerminal.orin-expanded .og-footer,
+      #orinGlobalTerminal.orin-expanded .q-nav {
+        flex-shrink: 0 !important;
+      }
+
+      @media (orientation: landscape) {
+        #orinGlobalTerminal.orin-expanded .og-layout {
+          display: grid !important;
+          grid-template-columns:
+            22% minmax(0, 1fr) 22% !important;
+        }
+
+        #orinGlobalTerminal.orin-expanded .og-watch,
+        #orinGlobalTerminal.orin-expanded .og-analysis {
+          display: block !important;
+          overflow-y: auto !important;
+        }
+      }
+
+      @media (orientation: portrait) {
+        #orinGlobalTerminal.orin-expanded .og-layout {
+          grid-template-columns: minmax(0, 1fr) !important;
+        }
+
+        #orinGlobalTerminal.orin-expanded .og-toolbar {
+          overflow-x: auto !important;
+          flex-wrap: nowrap !important;
+        }
+      }
+    `;
+
+    document.head.appendChild(adaptiveStyle);
+
+    if (footer) {
+      footer.textContent = "ORIN AI V9.7 PROFESSIONAL";
+    }
 
     window.dispatchEvent(new Event("resize"));
 
