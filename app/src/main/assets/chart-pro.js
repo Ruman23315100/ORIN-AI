@@ -962,3 +962,78 @@
   }
 })();
        
+/* ORIN AI V9.9 ADVANCED CHART CONTROLS */
+(function () {
+  "use strict";
+
+  function initChartUpgrade() {
+    if (document.getElementById("orinChartV99")) return;
+
+    const style = document.createElement("style");
+    style.id = "orinChartV99";
+
+    style.textContent = `
+      .orin-pro-chart {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+      }
+
+      .orin-pro-chart canvas {
+        max-width: 100%;
+      }
+
+      .orin-pro-chart button {
+        min-width: 34px;
+        min-height: 34px;
+        flex-shrink: 0;
+      }
+
+      .orin-pro-chart button[data-orin-zoom] {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+        color: #00c8ff;
+        border-color: #294354;
+      }
+    `;
+
+    document.head.appendChild(style);
+
+    function upgradeControls() {
+      document.querySelectorAll(
+        ".orin-pro-chart button"
+      ).forEach(button => {
+        const label = button.textContent.trim();
+
+        if (label === "Zoom +" || label === "Zoom -") {
+          button.dataset.orinZoom = "true";
+          button.title = label;
+          button.setAttribute("aria-label", label);
+        }
+      });
+    }
+
+    upgradeControls();
+
+    const observer = new MutationObserver(
+      upgradeControls
+    );
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+
+    console.log("ORIN AI V9.9 Chart Controls Ready");
+  }
+
+  if (document.readyState === "complete") {
+    initChartUpgrade();
+  } else {
+    window.addEventListener(
+      "load", initChartUpgrade, { once: true }
+    );
+  }
+})();
