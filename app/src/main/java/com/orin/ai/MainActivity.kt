@@ -32,7 +32,24 @@ class MainActivity : Activity() {
 
 @Volatile
 private var forexKey = ""
+    override fun onResume() {
+        super.onResume()
 
+        if (::webView.isInitialized) {
+            webView.onResume()
+
+            webView.postDelayed({
+                webView.evaluateJavascript(
+                    """
+                    if (window.OrinConnection) {
+                        window.OrinConnection.reconnect();
+                    }
+                    """.trimIndent(),
+                    null
+                )
+            }, 1000)
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 forexKey = try {
