@@ -1,165 +1,256 @@
 
-/* =================================================
-   ORIN AI V10.0
-   SMART PERSISTENT CONNECTION ENGINE
-================================================= */
+/* ORIN AI V10.2
+   Persistent Forex & Crypto Connection Engine */
 
 (function () {
   "use strict";
 
-  const VERSION = "10.0.0";
-  const PREF = "orin_forex_auto_connect";
+  const VERSION = "10.2.0";
+  const PREF = "orin_connection_v10_2";
+  const LEGACY = "orin_forex_auto_connect";
+  const REQUEST = "orin_last_market_request";
+  const COOLDOWN = 60000;
+  const RETRY = 120000;
+  const TICK = 2000;
 
-  const API_COOLDOWN = 60000;
-  const RETRY_DELAY = 120000;
-  const CHANGE_DELAY = 1500;
+  const get = id => document.getElementById(id);
+  const supported = m => m === "Forex" || m === "Crypto";
 
-  let retryTimer = null;
   let enabled = false;
-  let connecting = false;
   let initialized = false;
+  let connecting = false;
+  let selecting = false;
+  let attemptAfter = 0;
+  let retryTimer = null;
 
-  let originalConnect = null;
+  let originalConnect;
+  let originalRefresh;
+  let originalDisconnect;
 
-  function get(id) {
-    return document.getElementById(id);
-  }
-
-  function readPreference() {
+  function read(key) {
     try {
-      return localStorage.getItem(PREF) !== "off";
-    } catch (e) {
-      return false;
+      return localStorage.getItem(key);
+    } catch (_) {
+      return null;
     }
   }
 
-  function savePreference(value) {
-    enabled = Boolean(value);
-
+  function write(key, value) {
     try {
-      localStorage.setItem(
-        PREF,
-        enabled ? "on" : "off"
-      );
-    } catch (e) {
-      console.warn(
-        "ORIN preference storage unavailable"
-      );
-    }
+      localStorage.setItem(key, value);
+    } catch (_) {}
+  }
+
+  function selected() {
+    return {
+      market: get("market")?.value || "",
+      pair: get("pair")?.value || "",
+      frame: get("frame")?.value || ""
+    };
   }
 
   function hasSavedKey() {
     try {
       return Boolean(
-        window.OrinAndroid &&
-        window.OrinAndroid.hasForexKey()
+        window.OrinAndroid?.hasForexKey()
       );
-    } catch (e) {
+    } catch (_) {
       return false;
     }
   }
 
-  function status(message) {
-    const node = get("forexStatus");
-
-    if (node) {
-      node.textContent = message;
-    }
-  }
-
-  function selectedMarket() {
-    const market = get("market");
-
-    return market ? market.value : "";
-  }
-
   function isStopped() {
-    return (
-      typeof stopped !== "undefined" &&
-      Boolean(stopped)
-    );
+    return typeof stopped !== "undefined" &&
+      Boolean(stopped);
   }
 
   function isLive() {
-    return (
-      typeof live !== "undefined" &&
-      Boolean(live)
-    );
+    return typeof live !== "undefined" &&
+      Boolean(live);
+  }
+
+  function riskAllowed() {
+    try {
+      return !window.OrinRisk ||
+        window.OrinRisk.status().allowed === true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function isScannerRunning() {
     try {
-      if (typeof scannerModule === "function") {
-        const scanner = scannerModule();
-
-        if (
-          scanner &&
-          typeof scanner.getStatus === "function"
-        ) {
-          return Boolean(
-            scanner.getStatus().running
-          );
-        }
-      }
-    } catch (e) {
-      console.warn("Scanner status unavailable");
+      return Boolean(
+        window.OrinScanner?.getStatus().running
+      );
+    } catch (_) {
       return true;
     }
+  }
 
-    return false;
+  function activeForSelection() {
+    const s = selected();
+
+    return isLive() &&
+      provider === s.market &&
+      connected &&
+      latestMarketData &&
+      latestMarketData.symbol === s.pair &&
+      latestMarketData.timeframe === s.frame;
+  }
+
+  function persist() {
+    write(
+      PREF,
+      JSON.stringify({
+        enabled,
+        ...selected()
+      })
+    );
+
+    write(
+      LEGACY,
+      enabled ? "on" : "off"
+    );
+  }
+
+  function rememberRequest() {
+    if (
+      typeof lastRequestAt === "number" &&
+      lastRequestAt > 0
+    ) {
+      write(
+        REQUEST,
+        String(lastRequestAt)
+      );
+    }
   }
 
   function cooldownRemaining() {
-    try {
-      if (
-        typeof lastRequestAt !== "undefined" &&
-        Number.isFinite(Number(lastRequestAt))
-      ) {
-        return Math.max(
-          0,
-          API_COOLDOWN -
-          (Date.now() - Number(lastRequestAt))
-        );
-      }
-    } catch (e) {
-      console.warn("Cooldown status unavailable");
+    const previous = Number(lastRequestAt) || 0;
+
+    return Math.max(
+      0,
+      COOLDOWN -
+      Math.max(0, Date.now() - previous)
+    );
+  }
+
+  function status(message) {
+    const market = selected().market;
+
+    const node = get(
+      market === "Crypto"
+        ? "cryptoStatus"
+        : "forexStatus"
+    );
+
+    if (supported(market) && node) {
+      node.textContent = message;
     }
 
-    return 0;
+    const general = get("liveStatus");
+
+    if (general) {
+      general.textContent = message;
+    }
   }
 
   function cancelRetry() {
     if (retryTimer !== null) {
       clearTimeout(retryTimer);
-      retryTimer = null;
     }
+
+    retryTimer = null;
   }
 
-  function disableAutoConnection(message) {
-    savePreference(false);
+  function schedule(delay = TICK) {
     cancelRetry();
 
-    if (message) {
-      status(message);
-    }
-  }
-
-  function scheduleRetry(delay) {
-    cancelRetry();
-
-    if (
-      !enabled ||
-      document.hidden ||
-      isStopped() ||
-      selectedMarket() !== "Forex"
-    ) {
-      return;
-    }
+    if (!enabled || document.hidden) return;
 
     retryTimer = setTimeout(
       reconnect,
-      Math.max(500, delay)
+      delay
     );
+  }
+
+  function disableAutoConnection(message) {
+    enabled = false;
+    attemptAfter = 0;
+
+    cancelRetry();
+    persist();
+
+    if (message) status(message);
+  }
+
+  function setSelection(market, pair, frame) {
+    const m = get("market");
+    const p = get("pair");
+    const f = get("frame");
+
+    if (
+      !m || !p || !f ||
+      !supported(market)
+    ) return;
+
+    selecting = true;
+
+    try {
+      if (m.value !== market) {
+        m.value = market;
+
+        m.dispatchEvent(
+          new Event("change", {
+            bubbles: true
+          })
+        );
+      }
+
+      if (
+        pair &&
+        Array.from(p.options).some(
+          o => o.value === pair
+        )
+      ) {
+        if (p.value !== pair) {
+          p.value = pair;
+
+          p.dispatchEvent(
+            new Event("change", {
+              bubbles: true
+            })
+          );
+        }
+      }
+
+      const wantedFrame =
+        market === "Forex" &&
+        (frame || f.value) === "M3"
+          ? "M5"
+          : frame;
+
+      if (
+        wantedFrame &&
+        Array.from(f.options).some(
+          o => o.value === wantedFrame
+        )
+      ) {
+        if (f.value !== wantedFrame) {
+          f.value = wantedFrame;
+
+          f.dispatchEvent(
+            new Event("change", {
+              bubbles: true
+            })
+          );
+        }
+      }
+
+    } finally {
+      selecting = false;
+    }
   }
 
   function reconnect() {
@@ -167,11 +258,9 @@
 
     if (
       !enabled ||
-      connecting ||
-      document.hidden
-    ) {
-      return;
-    }
+      document.hidden ||
+      connecting
+    ) return;
 
     if (isStopped()) {
       disableAutoConnection(
@@ -180,163 +269,145 @@
       return;
     }
 
-    if (selectedMarket() !== "Forex") {
+    if (
+      !riskAllowed() ||
+      isScannerRunning()
+    ) {
+      schedule(10000);
       return;
     }
 
-    if (!hasSavedKey()) {
-      status(
-        "No saved API key - configure once"
-      );
-      return;
-    }
+    const s = selected();
 
-    if (isLive()) {
-      return;
-    }
-
-    if (isScannerRunning()) {
-      status(
-        "Auto connection paused - scanner active"
-      );
-
-      scheduleRetry(15000);
+    if (!supported(s.market)) {
+      schedule(10000);
       return;
     }
 
     if (navigator.onLine === false) {
+      if (isLive()) {
+        originalDisconnect.call(
+          window,
+          false
+        );
+      }
+
       status(
-        "API key saved - waiting for network"
+        "Network offline - auto reconnect enabled"
       );
+
+      schedule(10000);
       return;
     }
 
-    const remaining = cooldownRemaining();
+    if (activeForSelection()) {
+      attemptAfter = 0;
 
-    if (remaining > 0) {
-      status(
-        "API cooldown - " +
-        Math.ceil(remaining / 1000) +
-        " seconds"
-      );
+      if (cooldownRemaining() === 0) {
+        window.refreshLive();
+      }
 
-      scheduleRetry(remaining + 500);
+      schedule();
       return;
     }
 
     if (
-      typeof originalConnect !== "function"
+      s.market === "Forex" &&
+      !hasSavedKey()
     ) {
-      status("Connection engine unavailable");
+      status(
+        "Forex API key required - configure once"
+      );
+
+      schedule(10000);
+      return;
+    }
+
+    const api = window.OrinAndroid;
+
+    const method =
+      s.market === "Forex"
+        ? "getForexCandles"
+        : "getCryptoCandles";
+
+    if (
+      !api ||
+      typeof api[method] !== "function"
+    ) {
+      status(
+        "Android market engine unavailable"
+      );
+
+      schedule(10000);
+      return;
+    }
+
+    const remaining = Math.max(
+      cooldownRemaining(),
+      attemptAfter - Date.now()
+    );
+
+    if (remaining > 0) {
+      status(
+        "Auto reconnect in " +
+        Math.ceil(remaining / 1000) +
+        "s"
+      );
+
+      schedule(
+        Math.min(TICK, remaining + 50)
+      );
+
       return;
     }
 
     connecting = true;
 
-    status(
-      "Saved API key found - connecting"
-    );
-
     try {
-      originalConnect.call(window, "Forex");
+      status(
+        "Connecting to " + s.market + "..."
+      );
 
-      if (!isLive() && enabled) {
+      originalConnect.call(
+        window,
+        s.market
+      );
+
+      rememberRequest();
+
+      if (!activeForSelection()) {
+        attemptAfter = Date.now() + RETRY;
+
         status(
-          "Connection failed - retry scheduled"
+          "Connection unavailable - automatic retry scheduled"
         );
 
-        scheduleRetry(RETRY_DELAY);
+      } else {
+        attemptAfter = 0;
+        persist();
       }
 
-    } catch (e) {
-      console.warn(
-        "ORIN connection attempt failed"
-      );
+    } catch (_) {
+      attemptAfter = Date.now() + RETRY;
 
       status(
-        "Connection unavailable - retry scheduled"
+        "Connection unavailable - automatic retry scheduled"
       );
-
-      scheduleRetry(RETRY_DELAY);
 
     } finally {
       connecting = false;
-    }
-  }
-
-  function handleSelectionChange(event) {
-    const target = event.target;
-
-    if (!target) return;
-
-    if (
-      !["market", "pair", "frame"]
-        .includes(target.id)
-    ) {
-      return;
-    }
-
-    cancelRetry();
-
-    if (selectedMarket() !== "Forex") {
-      disableAutoConnection();
-      return;
-    }
-
-    if (
-      !enabled ||
-      !hasSavedKey() ||
-      isStopped()
-    ) {
-      return;
-    }
-
-    status(
-      "Market selection updated - reconnect pending"
-    );
-
-    scheduleRetry(CHANGE_DELAY);
-  }
-
-  function handleManualAction(event) {
-    const target = event.target;
-
-    if (
-      !target ||
-      typeof target.closest !== "function"
-    ) {
-      return;
-    }
-
-    const button = target.closest("button");
-
-    if (!button) return;
-
-    const action =
-      button.getAttribute("onclick") || "";
-
-    if (
-      /disconnectLive|startScanner|stop\s*\(|demo\s*\(/i
-        .test(action)
-    ) {
-      disableAutoConnection();
+      schedule();
     }
   }
 
   function createRemoveKeyButton() {
-    const forexStatus = get("forexStatus");
-
-    if (!forexStatus) return;
-
-    const panel =
-      forexStatus.closest("section");
+    const panel = get("forexStatus")
+      ?.closest("section");
 
     if (
       !panel ||
       get("orinRemoveForexKey")
-    ) {
-      return;
-    }
+    ) return;
 
     const button =
       document.createElement("button");
@@ -347,45 +418,30 @@
 
     button.addEventListener(
       "click",
-      function () {
-
+      () => {
         if (
           !confirm(
             "Remove saved Forex API key?"
           )
-        ) {
-          return;
+        ) return;
+
+        if (selected().market === "Forex") {
+          disableAutoConnection();
+
+          originalDisconnect.call(window);
         }
 
-        disableAutoConnection();
-
         try {
-          if (
-            typeof window.disconnectLive ===
-            "function"
-          ) {
-            window.disconnectLive();
-          }
-
-          if (!window.OrinAndroid) {
-            status(
-              "Android secure storage unavailable"
-            );
-            return;
-          }
-
           window.OrinAndroid.clearForexKey();
 
-          status(
+          get("forexStatus").textContent =
             hasSavedKey()
               ? "API key removal failed"
-              : "Saved API key removed"
-          );
+              : "Saved API key removed";
 
-        } catch (e) {
-          status(
-            "API key removal unavailable"
-          );
+        } catch (_) {
+          get("forexStatus").textContent =
+            "API key removal unavailable";
         }
       }
     );
@@ -397,178 +453,331 @@
     if (initialized) return;
 
     originalConnect = window.connectLive;
+    originalRefresh = window.refreshLive;
+    originalDisconnect = window.disconnectLive;
 
     if (
-      typeof originalConnect !== "function"
-    ) {
-      console.warn(
-        "ORIN main connection engine not found"
-      );
-      return;
-    }
+      [
+        originalConnect,
+        originalRefresh,
+        originalDisconnect
+      ].some(
+        fn => typeof fn !== "function"
+      )
+    ) return;
 
     initialized = true;
-    enabled = readPreference();
+
+    let saved = null;
+
+    try {
+      saved = JSON.parse(read(PREF));
+    } catch (_) {}
+
+    enabled =
+      saved &&
+      typeof saved.enabled === "boolean"
+        ? saved.enabled
+        : (
+            read(LEGACY) !== "off" &&
+            hasSavedKey()
+          );
+
+    const last = Number(read(REQUEST));
+
+    if (
+      last > 0 &&
+      last <= Date.now() &&
+      Date.now() - last < COOLDOWN
+    ) {
+      lastRequestAt = Math.max(
+        lastRequestAt,
+        last
+      );
+    }
 
     window.connectLive = function (type) {
-      cancelRetry();
+      if (!supported(type)) return;
 
       if (
-        type === "Forex" &&
-        !isStopped()
+        isStopped() ||
+        !riskAllowed()
       ) {
-        savePreference(true);
-      } else {
-        savePreference(false);
-      }
-
-      try {
-        const result = originalConnect.apply(
+        return originalConnect.apply(
           this,
           arguments
         );
+      }
+
+      const changedMarket =
+        selected().market !== type;
+
+      if (changedMarket) {
+        setSelection(type);
+      } else {
+        setSelection(
+          type,
+          selected().pair,
+          selected().frame
+        );
+      }
+
+      if (!enabled || changedMarket) {
+        attemptAfter = 0;
+      }
+
+      enabled = true;
+
+      persist();
+
+      if (activeForSelection()) {
+        schedule();
+        return;
+      }
+
+      reconnect();
+    };
+
+    window.refreshLive = function (...args) {
+      if (document.hidden) return;
+
+      if (
+        enabled &&
+        isLive() &&
+        cooldownRemaining() > 0
+      ) return;
+
+      const wasLive = isLive();
+
+      try {
+        return originalRefresh.apply(
+          this,
+          args
+        );
+
+      } finally {
+        rememberRequest();
 
         if (
-          type === "Forex" &&
           enabled &&
-          hasSavedKey() &&
-          !isLive()
+          wasLive &&
+          !isLive() &&
+          !document.hidden
         ) {
-          scheduleRetry(
-            Math.max(
-              CHANGE_DELAY,
-              cooldownRemaining() + 500
-            )
+          attemptAfter =
+            Date.now() + RETRY;
+
+          status(
+            "Connection lost - automatic retry scheduled"
           );
+
+          schedule();
         }
-
-        return result;
-
-      } catch (e) {
-        if (
-          type === "Forex" &&
-          enabled &&
-          hasSavedKey()
-        ) {
-          scheduleRetry(RETRY_DELAY);
-        }
-
-        throw e;
       }
     };
 
+    window.disconnectLive =
+      function (redraw = true) {
+
+        if (
+          redraw &&
+          !connecting &&
+          !selecting &&
+          !document.hidden
+        ) {
+          disableAutoConnection();
+        }
+
+        rememberRequest();
+
+        return originalDisconnect.apply(
+          this,
+          arguments
+        );
+      };
+
+    [
+      "stop",
+      "demo",
+      "startScanner"
+    ].forEach(name => {
+
+      const previous = window[name];
+
+      if (
+        typeof previous !== "function"
+      ) return;
+
+      window[name] = function (...args) {
+        disableAutoConnection();
+
+        return previous.apply(
+          this,
+          args
+        );
+      };
+    });
+
     document.addEventListener(
       "click",
-      handleManualAction,
+      event => {
+        const button =
+          event.target?.closest?.("button");
+
+        if (!button) return;
+
+        const action =
+          button.getAttribute("onclick") || "";
+
+        if (
+          button.id === "mtfStart" ||
+          button.id === "riskEmergency" ||
+          /disconnectLive|startScanner|stop\s*\(|demo\s*\(/i
+            .test(action)
+        ) {
+          disableAutoConnection();
+        }
+      },
       true
     );
 
     document.addEventListener(
       "change",
-      handleSelectionChange,
-      true
+      event => {
+        if (
+          selecting ||
+          !["market", "pair", "frame"]
+            .includes(event.target?.id)
+        ) return;
+
+        if (enabled) {
+          attemptAfter = 0;
+          persist();
+          schedule(300);
+        }
+      }
     );
 
     document.addEventListener(
       "visibilitychange",
-      function () {
+      () => {
+        rememberRequest();
+
         if (document.hidden) {
           cancelRetry();
-        } else if (enabled) {
-          scheduleRetry(CHANGE_DELAY);
+        } else {
+          schedule(300);
         }
       }
+    );
+
+    window.addEventListener(
+      "pagehide",
+      () => {
+        rememberRequest();
+        cancelRetry();
+      }
+    );
+
+    window.addEventListener(
+      "pageshow",
+      () => schedule(300)
     );
 
     window.addEventListener(
       "online",
-      function () {
-        if (enabled) {
-          status(
-            "Network restored - checking connection"
-          );
-
-          scheduleRetry(CHANGE_DELAY);
-        }
-      }
+      () => schedule(300)
     );
 
     window.addEventListener(
       "offline",
-      function () {
-        cancelRetry();
+      () => {
+        if (enabled && isLive()) {
+          originalDisconnect.call(
+            window,
+            false
+          );
+        }
 
         if (enabled) {
           status(
-            "Network offline - API key retained"
+            "Network offline - auto reconnect enabled"
           );
         }
+
+        schedule(10000);
       }
     );
 
     createRemoveKeyButton();
 
-    if (hasSavedKey()) {
-      if (enabled) {
-        status(
-          "Secure API key detected"
-        );
-
-        scheduleRetry(CHANGE_DELAY);
-
-      } else {
-        status(
-          "API key saved - auto connection off"
-        );
-      }
-
-    } else {
-      status(
-        "No saved API key - configure once"
+    if (
+      enabled &&
+      saved &&
+      supported(saved.market)
+    ) {
+      setSelection(
+        saved.market,
+        saved.pair,
+        saved.frame
       );
     }
 
+    if (enabled) {
+      persist();
+      schedule(500);
+
+    } else if (
+      hasSavedKey() &&
+      get("forexStatus")
+    ) {
+      get("forexStatus").textContent =
+        "API key saved - auto connection off";
+    }
+
     console.log(
-      "ORIN AI V10.0 Connection Engine Ready"
+      "ORIN AI V10.2 Connection Engine Ready"
     );
   }
 
   window.OrinConnection = {
     version: VERSION,
 
-    hasSavedKey: hasSavedKey,
+    hasSavedKey,
 
-    reconnect: reconnect,
+    reconnect,
 
-    enable: function () {
+    enable() {
       if (
         isStopped() ||
-        selectedMarket() !== "Forex"
-      ) {
-        return false;
-      }
+        !supported(selected().market) ||
+        !riskAllowed()
+      ) return false;
 
-      savePreference(true);
-      scheduleRetry(CHANGE_DELAY);
+      window.connectLive(
+        selected().market
+      );
 
       return true;
     },
 
-    disable: function () {
-      disableAutoConnection(
-        "Auto connection disabled"
-      );
+    disable() {
+      disableAutoConnection();
+
+      if (originalDisconnect) {
+        originalDisconnect.call(window);
+      }
     },
 
-    getStatus: function () {
+    getStatus() {
       return {
         version: VERSION,
-        enabled: enabled,
-        initialized: initialized,
+        enabled,
+        initialized,
         keySaved: hasSavedKey(),
-        connecting: connecting,
+        connecting,
         liveMode: isLive(),
-        market: selectedMarket(),
+        market: selected().market,
         scannerRunning: isScannerRunning(),
         stopped: isStopped(),
         online: navigator.onLine !== false,
@@ -580,6 +789,7 @@
 
   if (document.readyState === "complete") {
     init();
+
   } else {
     window.addEventListener(
       "load",
@@ -590,6 +800,4 @@
 
 })();
 
-/* =================================================
-   END ORIN AI V10.0 CONNECTION ENGINE
-================================================= */
+/* END ORIN AI V10.2 CONNECTION ENGINE */
