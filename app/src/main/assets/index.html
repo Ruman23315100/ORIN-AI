@@ -48,7 +48,7 @@ canvas{height:220px}
 <link rel="stylesheet" href="v9-ui.css">
 
 <script src="v9-ui.js" defer></script>
-<script src="connection.js" defer></script>
+<!-- Connection controller is integrated below (V10.4). Do not load the old connection.js. -->
 <script src="chart-pro.js" defer></script>
 <script src="terminal-pro.js" defer></script>
 <script src="quantum-terminal.js" defer></script>
@@ -355,6 +355,264 @@ let latestAnalysis=null;
 let scannerUiTimer=null;
 let lastRequestAt=0;
 
+/* ORIN V10.4: persistent connection intent (no API key stored here). */
+const CONNECTION_PREF='orin_connection_v10_2';
+const REQUEST_PREF='orin_last_market_request';
+const REQUEST_INTERVAL=60000;
+let autoConnect=false;
+let connectionReady=false;
+let retryAfter=0;
+let connectionState='OFFLINE';
+
+function readLocal(key){
+  try{return localStorage.getItem(key);}catch(_){return null;}
+}
+function writeLocal(key,value){
+  try{localStorage.setItem(key,value);}catch(_){}
+}
+function currentSelection(){
+  return {market:el('market').value,pair:el('pair').value,frame:el('frame').value};
+}
+function supportedMarket(type){
+  return type==='Forex'||type==='Crypto';
+}
+function hasSavedKey(){
+  try{return Boolean(bridge()?.hasForexKey());}catch(_){return false;}
+}
+function riskAllowed(){
+  try{return !window.OrinRisk||window.OrinRisk.status().allowed===true;}
+  catch(_){return false;}
+}
+function scannerRunning(){
+  try{return Boolean(scannerModule()?.getStatus().running);}
+  catch(_){return true;}
+}
+function rememberRequest(){
+  if(lastRequestAt>0)writeLocal(REQUEST_PREF,String(lastRequestAt));
+}
+function persistConnection(){
+  writeLocal(CONNECTION_PREF,JSON.stringify({enabled:autoConnect,...currentSelection()}));
+  writeLocal('orin_forex_auto_connect',autoConnect?'on':'off');
+  rememberRequest();
+}
+function cooldownRemaining(){
+  return Math.max(0,REQUEST_INTERVAL-Math.max(0,Date.now()-lastRequestAt));
+}
+function cancelConnectionTimer(){
+  clearTimeout(timer);
+  timer=null;
+}
+function scheduleConnection(delay=1000){
+  cancelConnectionTimer();
+  if(!autoConnect||stopped||document.hidden)return;
+  timer=setTimeout(reconnect,Math.max(0,delay));
+}
+function matchingData(){
+  const s=currentSelection();
+  const d=latestMarketData;
+  return Boolean(autoConnect&&live&&connected&&d&&d.success===true&&
+    provider===s.market&&d.symbol===s.pair&&d.timeframe===s.frame&&
+    Number.isFinite(d.receivedAt)&&Date.now()-d.receivedAt>=-5000&&
+    Date.now()-d.receivedAt<=120000);
+}
+function connectionStatus(state,message){
+  connectionState=state;
+  el('liveStatus').textContent=message;
+  const type=el('market').value;
+  if(supportedMarket(type)){
+    el(type==='Forex'?'forexStatus':'cryptoStatus').textContent=message;
+  }
+  if(state!=='DATA ACTIVE'){
+    el('chartMode').textContent='MARKET DATA '+state;
+  }
+  syncConnectionBadge();
+}
+function syncConnectionBadge(){
+  const node=el('qConnection');
+  const source=el('qSource');
+  const price=el('qCurrentPrice');
+  const active=matchingData()&&!document.hidden&&!stopped&&riskAllowed();
+  const simulated=!autoConnect&&/SIMULATED|DEMO/i.test(el('chartMode').textContent);
+  const label=active?'DATA ACTIVE':simulated?'DEMO':connectionState==='DATA ACTIVE'?'OFFLINE':connectionState;
+  const change=(n,v)=>{if(n&&n.textContent!==v)n.textContent=v;};
+  change(node,'● '+label);
+  if(node)node.style.color=active?'#00df91':'#facc15';
+  change(source,active?'PROVIDER DATA':label);
+  if(!active)change(price,'—');
+}
+function invalidateMarketData(){
+  generation++;
+  live=false;
+  connected=false;
+  provider='';
+  clearAnalysis();
+  el('price').textContent='--';
+  el('updated').textContent='No verified data for current selection';
+  el('charts').replaceChildren();
+  el('forexApi').textContent='Forex API: Offline';
+  el('cryptoApi').textContent='Crypto API: Offline';
+  el('forexStatus').textContent='Disconnected';
+  el('cryptoStatus').textContent='Disconnected';
+}
+function disableConnection(){
+  autoConnect=false;
+  retryAfter=0;
+  cancelConnectionTimer();
+  persistConnection();
+}
+function normalizeFrame(){
+  if(el('market').value==='Forex'&&el('frame').value==='M3'){
+    el('frame').value='M5';
+    msg('Forex M3 unavailable. M5 selected.');
+  }
+}
+function applySelectionChange(){
+  normalizeFrame();
+  if(!connectionReady){
+    if(!autoConnect)drawDemo();
+    return;
+  }
+  disconnectLive(false);
+  cancelConnectionTimer();
+  retryAfter=0;
+  persistConnection();
+  if(autoConnect&&!stopped){
+    connectionStatus('WAITING','Selection changed - loading provider data automatically');
+    scheduleConnection(250);
+  }else if(!stopped){
+    drawDemo();
+  }else{
+    connectionStatus('STOPPED','Emergency stop active');
+  }
+}
+function reconnect(){
+  cancelConnectionTimer();
+  if(!connectionReady||!autoConnect||stopped||document.hidden)return;
+  if(document.readyState!=='complete'){scheduleConnection(500);return;}
+  if(!riskAllowed()){
+    if(live||connected)invalidateMarketData();
+    connectionStatus('PAUSED','Monitoring blocked by risk controls');
+    scheduleConnection(5000);
+    return;
+  }
+  if(scannerRunning()){
+    connectionStatus('PAUSED','Scanner running - chart polling paused');
+    scheduleConnection(5000);
+    return;
+  }
+  const s=currentSelection();
+  if(!supportedMarket(s.market)){
+    connectionStatus('UNAVAILABLE','Select Forex or Crypto to resume automatically');
+    return;
+  }
+  if(navigator.onLine===false){
+    if(live||connected)invalidateMarketData();
+    connectionStatus('OFFLINE','Network unavailable - automatic reconnect enabled');
+    scheduleConnection(5000);
+    return;
+  }
+  const api=bridge();
+  const method=s.market==='Forex'?'getForexCandles':'getCryptoCandles';
+  if(!api||typeof api[method]!=='function'){
+    connectionStatus('WAITING','Android market engine unavailable - retrying');
+    scheduleConnection(10000);
+    return;
+  }
+  if(s.market==='Forex'&&!hasSavedKey()){
+    if(live||connected)invalidateMarketData();
+    connectionStatus('KEY REQUIRED','Forex API key required - configure once');
+    scheduleConnection(10000);
+    return;
+  }
+  const remaining=Math.max(cooldownRemaining(),retryAfter-Date.now());
+  if(remaining>0){
+    if(!matchingData()){
+      if(live||connected)invalidateMarketData();
+      connectionStatus('WAITING','Auto reconnect in '+Math.ceil(remaining/1000)+'s');
+    }
+    scheduleConnection(Math.min(1000,remaining+30));
+    return;
+  }
+  if(busy){scheduleConnection(1000);return;}
+  provider=s.market;
+  live=true;
+  if(!matchingData()){
+    connectionStatus('CONNECTING','Connecting to '+s.market+' provider...');
+  }
+  try{refreshLive();}
+  catch(_){
+    invalidateMarketData();
+    retryAfter=Date.now()+120000;
+    connectionStatus('RETRYING','Market connection failed - automatic retry scheduled');
+  }
+  if(!matchingData()){
+    if(live||connected)invalidateMarketData();
+    if(!retryAfter)retryAfter=Date.now()+120000;
+    connectionStatus('RETRYING','Provider data unavailable - automatic retry scheduled');
+  }
+  scheduleConnection(1000);
+}
+
+function initializeConnection(){
+  if(connectionReady)return;
+  let saved=null;
+  try{saved=JSON.parse(readLocal(CONNECTION_PREF));}catch(_){}
+  autoConnect=saved&&typeof saved.enabled==='boolean'
+    ?saved.enabled:readLocal('orin_forex_auto_connect')!=='off'&&hasSavedKey();
+  const old=Number(readLocal(REQUEST_PREF));
+  if(Number.isFinite(old)&&old>0&&old<=Date.now())lastRequestAt=Math.max(lastRequestAt,old);
+  if(saved&&supportedMarket(saved.market)){
+    el('market').value=saved.market;
+    options('pair',markets[saved.market]);
+    if(markets[saved.market].includes(saved.pair))el('pair').value=saved.pair;
+    if(frames.includes(saved.frame))el('frame').value=saved.frame;
+  }
+  normalizeFrame();
+  connectionReady=true;
+  if(autoConnect){
+    invalidateMarketData();
+    connectionStatus('WAITING','Saved connection - restoring automatically');
+    persistConnection();
+    scheduleConnection(300);
+  }else{
+    drawDemo();
+  }
+  const panel=el('forexStatus').closest('section');
+  if(panel&&!el('orinRemoveForexKey')){
+    const b=document.createElement('button');
+    b.id='orinRemoveForexKey';
+    b.type='button';
+    b.textContent='REMOVE API KEY';
+    b.onclick=()=>{
+      if(!confirm('Remove saved Forex API key?'))return;
+      if(el('market').value==='Forex')disconnectLive();
+      try{
+        bridge().clearForexKey();
+        el('forexStatus').textContent=hasSavedKey()?'Key removal failed':'Saved API key removed';
+      }catch(_){el('forexStatus').textContent='Key removal unavailable';}
+    };
+    panel.appendChild(b);
+  }
+}
+
+window.OrinConnection={
+  version:'10.4.0',
+  hasSavedKey,
+  reconnect(){
+    if(!connectionReady)initializeConnection();
+    if(autoConnect&&!document.hidden)scheduleConnection(0);
+  },
+  enable(){return connectLive(el('market').value);},
+  disable(){disconnectLive();},
+  getStatus(){
+    return {version:'10.4.0',enabled:autoConnect,initialized:connectionReady,
+      keySaved:hasSavedKey(),connecting:connectionState==='CONNECTING',liveMode:live,
+      connected:matchingData(),market:el('market').value,scannerRunning:scannerRunning(),
+      stopped,online:navigator.onLine!==false,cooldown:cooldownRemaining(),
+      retryPending:timer!==null,state:connectionState};
+  }
+};
+
 function options(id,values){
 el(id).replaceChildren();
 
@@ -456,6 +714,7 @@ msg('NO VERIFIED SIGNAL');
 
 function demo(){
 
+disableConnection();
 stopped=false;
 
 disconnectLive();
@@ -527,10 +786,10 @@ msg('Analysis engine unavailable');
 return null;
 }
 
-if(!connected || !latestMarketData){
+if(!matchingData()||document.hidden||!riskAllowed()){
 
 el('report').textContent=
-'Connect Forex or Crypto first. Simulated charts cannot be analyzed.';
+'Waiting for verified provider data for the selected pair and timeframe.';
 
 msg('NO TRADE - Provider data required');
 
@@ -599,6 +858,7 @@ msg('Android voice unavailable');
 function stop(){
 
 stopped=true;
+disableConnection();
 
 disconnectLive(false);
 
@@ -671,35 +931,12 @@ el('risk').textContent=
 }
 
 function marketChange(){
-
-disconnectLive(false);
-
-options(
-'pair',
-markets[el('market').value]
-);
-
-drawDemo();
+  options('pair',markets[el('market').value]);
+  applySelectionChange();
 }
 
 function selectionChanged(){
-
-if(live){
-
-disconnectLive(false);
-
-el('charts').replaceChildren();
-
-el('chartMode').textContent=
-'Selection changed - reconnect live';
-
-}else{
-
-stopScanner();
-clearAnalysis();
-drawDemo();
-
-}
+  applySelectionChange();
 }
 
 function chart(name,rows,wide=false){
@@ -784,18 +1021,17 @@ Math.max(2,Math.abs(Y(o)-Y(c)))
 }
 
 function drawDemo(){
+  // External chart upgrades may call this on load. Never generate demo
+  // data while the user has an active connection preference.
+  if(autoConnect||stopped)return;
+  connectionState='DEMO';
 
 el('chartMode').textContent=
 'SIMULATED CHARTS - NOT LIVE DATA';
 
 el('charts').replaceChildren();
 
-const names=[
-el('pair').value,
-'GBP/USD',
-'BTC/USDT',
-'XAU/USD'
-];
+const names=[el('pair').value];
 
 names.forEach(name=>{
 
@@ -828,142 +1064,50 @@ rows
 }
 
 function disconnectLive(redraw=true){
-
-stopScanner();
-
-generation++;
-
-live=false;
-connected=false;
-busy=false;
-provider='';
-
-clearInterval(timer);
-
-timer=null;
-
-clearAnalysis();
-
-el('liveStatus').textContent='Disconnected';
-el('forexStatus').textContent='Disconnected';
-el('cryptoStatus').textContent='Disconnected';
-
-el('forexApi').textContent='Forex API: Offline';
-el('cryptoApi').textContent='Crypto API: Offline';
-
-el('price').textContent='--';
-
-el('updated').textContent='No live data';
-
-el('charts').replaceChildren();
-
-el('chartMode').textContent=
-'MARKET DATA DISCONNECTED';
-
-if(redraw)drawDemo();
+  if(redraw||stopped)disableConnection();
+  rememberRequest();
+  cancelConnectionTimer();
+  stopScanner();
+  invalidateMarketData();
+  if(redraw&&!stopped){
+    drawDemo();
+    el('liveStatus').textContent='Disconnected - auto connection off';
+  }else if(stopped){
+    connectionStatus('STOPPED','Emergency stop active');
+  }else if(autoConnect){
+    connectionStatus('PAUSED','Monitoring paused - auto reconnect enabled');
+    scheduleConnection(1000);
+  }else{
+    connectionStatus('OFFLINE','Disconnected');
+  }
 }
 
 function connectLive(type){
-
-if(stopped){
-
-msg('Emergency stop active. Select DEMO to reset.');
-
-return;
-}
-
-disconnectLive(false);
-
-const api=bridge();
-
-if(!api){
-
-el('liveStatus').textContent=
-'Android engine unavailable';
-
-return;
-}
-
-if(type==='Forex'){
-
-if(typeof api.getForexCandles!=='function'){
-
-el('forexStatus').textContent=
-'Forex engine unavailable';
-
-return;
-}
-
-if(
-typeof api.hasForexKey==='function' &&
-!api.hasForexKey()
-){
-
-el('forexStatus').textContent=
-'Configure API key first';
-
-return;
-}
-}
-
-if(
-type==='Crypto' &&
-typeof api.getCryptoCandles!=='function'
-){
-
-el('cryptoStatus').textContent=
-'Crypto engine unavailable';
-
-return;
-}
-
-if(Date.now()-lastRequestAt<60000){
-
-el('liveStatus').textContent=
-'Request cooldown. Wait 60 seconds before reconnecting.';
-
-return;
-}
-
-if(el('market').value!==type){
-
-el('market').value=type;
-
-options('pair',markets[type]);
-
-}
-
-if(
-type==='Forex' &&
-el('frame').value==='M3'
-){
-
-el('frame').value='M5';
-
-msg('Forex M3 unavailable. M5 selected.');
-
-}
-
-provider=type;
-
-live=true;
-
-el('charts').replaceChildren();
-
-el('chartMode').textContent=
-'Connecting to '+type+' provider';
-
-el('liveStatus').textContent=
-'Connecting...';
-
-timer=setInterval(refreshLive,60000);
-
-refreshLive();
+  if(!connectionReady)initializeConnection();
+  if(!supportedMarket(type)||stopped||!riskAllowed()){
+    msg('Monitoring unavailable - check safety controls');
+    return false;
+  }
+  const same=el('market').value===type;
+  if(!same){
+    el('market').value=type;
+    options('pair',markets[type]);
+    el('market').dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  normalizeFrame();
+  stopScanner();
+  if(!same||!matchingData())invalidateMarketData();
+  autoConnect=true;
+  persistConnection();
+  if(!matchingData())connectionStatus('WAITING','Auto connection enabled - loading provider data');
+  scheduleConnection(0);
+  return true;
 }
 
 function refreshLive(){
 
-if(!live||stopped||busy)return;
+if(!autoConnect||!live||stopped||busy||document.hidden||
+   !riskAllowed()||scannerRunning()||cooldownRemaining()>0)return;
 
 busy=true;
 
@@ -977,6 +1121,7 @@ try{
 const api=bridge();
 
 lastRequestAt=Date.now();
+rememberRequest();
 
 const raw=type==='Forex'
 ?api.getForexCandles(pair,frame)
@@ -1037,6 +1182,12 @@ throw new Error('Symbol mismatch');
 }
 }
 
+const receipt=Number(data.receivedAt);
+if(!Number.isFinite(receipt)||receipt<=0||
+   Date.now()-receipt>120000||receipt-Date.now()>5000){
+  throw new Error('Provider receipt time unavailable or outdated');
+}
+
 latestMarketData={
 success:true,
 source:data.source,
@@ -1069,8 +1220,8 @@ latestMarketData.receivedAt>0
 el('chartMode').textContent=
 'PROVIDER MARKET DATA - MAY BE DELAYED';
 
-el('liveStatus').textContent=
-'Connected: '+data.source;
+retryAfter=0;
+connectionStatus('DATA ACTIVE','Connected: '+data.source);
 
 if(type==='Forex'){
 
@@ -1088,15 +1239,9 @@ scan();
 
 }catch(e){
 
-disconnectLive(false);
-
-el('charts').replaceChildren();
-
-el('chartMode').textContent=
-'MARKET DATA UNAVAILABLE';
-
-el('liveStatus').textContent=
-'API ERROR: '+e.message;
+invalidateMarketData();
+retryAfter=Date.now()+120000;
+connectionStatus('RETRYING','API error - automatic retry scheduled');
 
 msg('NO VERIFIED SIGNAL');
 
@@ -1251,8 +1396,6 @@ el('scannerStatus').textContent=
 return;
 }
 
-disconnectLive(false);
-
 if(Date.now()-lastRequestAt<60000){
 
 el('scannerStatus').textContent=
@@ -1261,6 +1404,8 @@ el('scannerStatus').textContent=
 return;
 }
 
+disableConnection();
+disconnectLive(false);
 el('chartMode').textContent=
 'AUTOMATIC SCANNER MODE - CHART POLLING PAUSED';
 
@@ -1285,6 +1430,7 @@ onStatus:message=>{
 
 if(message.startsWith('Scanning ')){
 lastRequestAt=Date.now();
+rememberRequest();
 }
 
 el('scannerStatus').textContent=message;
@@ -1455,7 +1601,8 @@ options('expiry',[
 '4 Hours'
 ]);
 
-marketChange();
+options('pair',markets[el('market').value]);
+initializeConnection();
 
 scannerMarketChange();
 
@@ -1490,27 +1637,58 @@ updateScannerState();
 }
 );
 
-document.addEventListener(
-'visibilitychange',
-()=>{
+document.addEventListener('visibilitychange',()=>{
+  rememberRequest();
+  if(document.hidden){
+    cancelConnectionTimer();
+    if(autoConnect||live||scannerRunning())disconnectLive(false);
+    el('scannerStatus').textContent='Paused because app is hidden';
+  }else if(autoConnect){
+    scheduleConnection(0);
+  }
+});
 
-if(document.hidden){
+window.addEventListener('pagehide',()=>{
+  rememberRequest();
+  cancelConnectionTimer();
+  if(autoConnect||live||scannerRunning())disconnectLive(false);
+  cancelConnectionTimer();
+});
+window.addEventListener('pageshow',()=>{
+  if(autoConnect)scheduleConnection(0);
+});
+window.addEventListener('online',()=>{
+  if(autoConnect)scheduleConnection(0);
+});
+window.addEventListener('offline',()=>{
+  if(!autoConnect)return;
+  cancelConnectionTimer();
+  if(live||connected)invalidateMarketData();
+  connectionStatus('OFFLINE','Network unavailable - automatic reconnect enabled');
+  scheduleConnection(5000);
+});
+document.addEventListener('click',event=>{
+  const b=event.target.closest?.('button');
+  if(b&&b.id==='mtfStart'){
+    disableConnection();
+    disconnectLive(false);
+  }
+},true);
 
-disconnectLive(false);
+window.addEventListener('load',()=>setTimeout(()=>{
+  // The existing Quantum UI updates its badge every second. Keep it
+  // truthful during cooldown without relabeling unavailable data as live.
+  const observer=new MutationObserver(syncConnectionBadge);
+  for(const id of ['qConnection','qSource','qCurrentPrice']){
+    const node=el(id);
+    if(node)observer.observe(node,{childList:true,characterData:true,subtree:true});
+  }
+  syncConnectionBadge();
+  if(autoConnect)scheduleConnection(0);
+},0),{once:true});
 
-el('scannerStatus').textContent=
-'Paused because app is hidden';
-
-}
-
-}
-);
-
-window.addEventListener(
-'pagehide',
-()=>disconnectLive(false)
-);
 
 </script>
 </body>
 </html>
+
