@@ -270,3 +270,216 @@ window.OrinV9={init:init,openPage:openPage,setTheme:setTheme,getActivePage:()=>a
 if(document.readyState==="complete"){init();}
 else{window.addEventListener("load",init,{once:true});}
 })();
+/* ORIN AI V10.7 - Manual and Auto Mode */
+(function () {
+"use strict";
+
+if (window.OrinMode) return;
+
+let mode = "MANUAL";
+let initialized = false;
+
+const get = id => document.getElementById(id);
+
+function allowed() {
+    try {
+        return window.OrinRisk.status().allowed === true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function running() {
+    try {
+        return !!window.OrinScanner.getStatus().running;
+    } catch (e) {
+        return false;
+    }
+}
+
+function stopAuto() {
+    if (typeof window.stopScanner === "function") {
+        window.stopScanner();
+    }
+    render();
+}
+
+function setMode(next) {
+    if (!["MANUAL", "AUTO"].includes(next)) return false;
+
+    if (next === "AUTO" && !allowed()) {
+        alert("Risk protection is active.");
+        return false;
+    }
+
+    mode = next;
+
+    if (mode === "MANUAL") {
+        stopAuto();
+    }
+
+    render();
+    return true;
+}
+
+function startAuto() {
+    if (mode !== "AUTO" || !allowed() || document.hidden) {
+        alert("Select AUTO mode and check risk protection.");
+        return;
+    }
+
+    window.startScanner();
+    render();
+}
+
+function emergency() {
+    mode = "MANUAL";
+    stopAuto();
+
+    if (typeof window.stop === "function") {
+        window.stop();
+    }
+
+    render();
+}
+
+function render() {
+    const status = get("orinModeStatus");
+    if (!status) return;
+
+    const safe = allowed();
+    const active = running();
+
+    status.textContent = !safe
+        ? "RISK PROTECTION ACTIVE"
+        : mode === "MANUAL"
+        ? "MANUAL MODE ACTIVE"
+        : active
+        ? "AUTO SCANNER ACTIVE"
+        : "AUTO MODE STANDBY";
+
+    status.style.color = safe ? "#00e99a" : "#ff4268";
+
+    get("orinManualMode").style.background =
+        mode === "MANUAL" ? "#07563a" : "#191e30";
+
+    get("orinAutoMode").style.background =
+        mode === "AUTO" ? "#07563a" : "#191e30";
+
+    get("orinManualMode").setAttribute(
+        "aria-pressed", String(mode === "MANUAL")
+    );
+
+    get("orinAutoMode").setAttribute(
+        "aria-pressed", String(mode === "AUTO")
+    );
+
+    get("orinAutoStart").disabled =
+        mode !== "AUTO" || !safe || active || document.hidden;
+}
+
+function button(id, title, action) {
+    const b = document.createElement("button");
+    b.id = id;
+    b.type = "button";
+    b.textContent = title;
+    b.style.flex = "1 1 120px";
+    b.style.padding = "12px";
+    b.style.borderRadius = "10px";
+    b.addEventListener("click", action);
+    return b;
+}
+
+function init() {
+    if (initialized) return;
+
+    const page = get("v9-page-trading");
+    if (!page) return;
+
+    initialized = true;
+
+    const originalStart = window.startScanner;
+
+    if (typeof originalStart === "function") {
+        window.startScanner = function () {
+            if (mode !== "AUTO" || !allowed() || document.hidden) {
+                const status = get("scannerStatus");
+
+                if (status) {
+                    status.textContent = "Select AUTO mode first.";
+                }
+
+                return;
+            }
+
+            return originalStart.apply(this, arguments);
+        };
+    }
+
+    const panel = document.createElement("section");
+    panel.id = "orinModeController";
+    panel.className = "v9-card";
+
+    const title = document.createElement("h3");
+    title.textContent = "TRADING MODE CONTROLLER";
+
+    const status = document.createElement("p");
+    status.id = "orinModeStatus";
+    status.setAttribute("aria-live", "polite");
+
+    const controls = document.createElement("div");
+    controls.style.display = "flex";
+    controls.style.flexWrap = "wrap";
+    controls.style.gap = "6px";
+
+    controls.append(
+        button("orinManualMode", "MANUAL MODE", () => setMode("MANUAL")),
+        button("orinAutoMode", "AUTO MODE", () => setMode("AUTO")),
+        button("orinAutoStart", "START AUTO", startAuto),
+        button("orinAutoStop", "STOP AUTO", stopAuto),
+        button("orinEmergency", "EMERGENCY STOP", emergency)
+    );
+
+    const note = document.createElement("small");
+    note.textContent = "V10.7 | Market analysis only. No real trade execution.";
+
+    panel.append(title, status, controls, note);
+    page.insertBefore(panel, page.firstChild);
+
+    get("orinEmergency").style.background = "#67152c";
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            mode = "MANUAL";
+            stopAuto();
+        }
+        render();
+    });
+
+    setInterval(() => {
+        if (running() && (!allowed() || mode !== "AUTO")) {
+            stopAuto();
+        }
+        render();
+    }, 1000);
+
+    render();
+}
+
+window.OrinMode = Object.freeze({
+    version: "10.7.0",
+    getMode: () => mode,
+    setMode: setMode,
+    start: startAuto,
+    stop: stopAuto,
+    emergencyStop: emergency
+});
+
+if (document.readyState === "complete") {
+    init();
+} else {
+    window.addEventListener("load", init, {once:true});
+}
+
+})();
+/* END ORIN AI V10.7 */
