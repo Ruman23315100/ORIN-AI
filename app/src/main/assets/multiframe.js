@@ -437,4 +437,386 @@
     console.log("ORIN AI V7 Multi-Timeframe Engine Loaded");
 
 })();
-      
+
+ /* ORIN AI V11.1 ADVANCED MULTI-TIMEFRAME */
+
+(function () {
+    "use strict";
+
+    const previous = window.OrinMultiFrame;
+
+    if (!previous ||
+        typeof previous.analyze !== "function") {
+        return;
+    }
+
+    if (previous.version === "11.1.0") {
+        return;
+    }
+
+    const durations = {
+        M1: 60000,
+        M3: 180000,
+        M5: 300000,
+        M15: 900000,
+        M30: 1800000,
+        H1: 3600000,
+        H4: 14400000
+    };
+
+    function getFrames(baseFrame, market) {
+
+        return previous.getFrames(
+            baseFrame, market
+        ).slice().reverse();
+
+    }
+
+    function reject(reason, details) {
+
+        return {
+            success: false,
+            version: "11.1.0",
+            bias: "NO TRADE",
+            decision: "WAIT / NO TRADE",
+            score: 0,
+            alignment: 0,
+            reason: reason,
+            details: details || [],
+            analyzedAt: Date.now(),
+            verifiedPrediction: false,
+            multiTimeframeVerified: false,
+
+            voiceBN:
+                "অরিন বিশ্লেষণ। পর্যাপ্ত নিশ্চিতকরণ নেই। অপেক্ষা করুন।",
+
+            voiceEN:
+                "ORIN analysis. " +
+                reason +
+                ". No trade."
+        };
+    }
+
+    function analyze(input) {
+
+        try {
+
+            if (!input ||
+                !input.symbol ||
+                !input.datasets) {
+
+                return reject(
+                    "INVALID ANALYSIS REQUEST"
+                );
+            }
+
+            const now = Date.now();
+
+            const frames =
+                previous.getFrames(
+                    input.baseFrame,
+                    input.market
+                );
+
+            if (frames.length < 2) {
+
+                return reject(
+                    "MULTIPLE TIMEFRAMES REQUIRED"
+                );
+            }
+
+            const engine = window.OrinAnalysis;
+
+            if (!engine ||
+                engine.version !== "11.0.0" ||
+                typeof engine.analyze !==
+                    "function") {
+
+                return reject(
+                    "V11.0 INTELLIGENCE REQUIRED"
+                );
+            }
+
+            const expectedSource =
+                input.market === "Forex"
+                    ? "Twelve Data"
+                    : "Binance Spot";
+
+            const details = [];
+
+            let latestReceived = 0;
+            let oldestReceived = Infinity;
+
+            for (const frame of frames) {
+
+                const data = input.datasets[frame];
+
+                if (!data ||
+                    data.success !== true ||
+                    data.source !== expectedSource) {
+
+                    return reject(
+                        frame +
+                        ": INVALID PROVIDER DATA",
+                        details
+                    );
+                }
+
+                const received =
+                    Number(data.receivedAt);
+
+                if (!Number.isFinite(received) ||
+                    received > now + 5000 ||
+                    now - received > 210000) {
+
+                    return reject(
+                        frame + ": STALE DATA",
+                        details
+                    );
+                }
+
+                latestReceived = Math.max(
+                    latestReceived,
+                    received
+                );
+
+                oldestReceived = Math.min(
+                    oldestReceived,
+                    received
+                );
+            }
+
+            if (latestReceived - oldestReceived >
+                200000) {
+
+                return reject(
+                    "EXCESSIVE TIMEFRAME DATA DELAY"
+                );
+            }
+
+            const baseData =
+                input.datasets[input.baseFrame];
+
+            if (Date.now() -
+                Number(baseData.receivedAt) > 90000) {
+
+                return reject(
+                    "BASE TIMEFRAME DATA STALE"
+                );
+            }
+
+            const combined =
+                previous.analyze(input);
+
+            if (!combined ||
+                !combined.success) {
+
+                return reject(
+                    combined?.reason ||
+                    "TIMEFRAME CONFIRMATION FAILED",
+                    combined?.details
+                );
+            }
+
+            const base =
+                engine.analyze(baseData);
+
+            if (!base || !base.success) {
+
+                return reject(
+                    base?.reason ||
+                    "BASE ANALYSIS FAILED",
+                    combined.details
+                );
+            }
+
+            if (base.bias === "NO TRADE" ||
+                !base.technicalFiltersPassed) {
+
+                return reject(
+                    base.reason ||
+                    "V11.0 RISK FILTER BLOCK",
+                    combined.details
+                );
+            }
+
+            if (base.bias !== combined.bias) {
+
+                return reject(
+                    "TIMEFRAME DIRECTION CONFLICT",
+                    combined.details
+                );
+            }
+
+            const duration =
+                durations[input.baseFrame];
+
+            if (!duration) {
+
+                return reject(
+                    "INVALID BASE TIMEFRAME"
+                );
+            }
+
+            const candleAge = Date.now() -
+                (base.candleTime + duration);
+
+            const entryWindow = Math.min(
+                60000,
+                duration * 0.25
+            );
+
+            if (candleAge < 0 ||
+                candleAge > entryWindow) {
+
+                return reject(
+                    "LATE ENTRY - WAIT",
+                    combined.details
+                );
+            }
+
+            for (const item of combined.details) {
+
+                const age = Date.now() -
+                    (
+                        item.candleTime +
+                        durations[item.frame]
+                    );
+
+                if (!Number.isFinite(age) ||
+                    age < 0 ||
+                    age >
+                    durations[item.frame] + 90000) {
+
+                    return reject(
+                        item.frame +
+                        ": CLOSED CANDLE STALE",
+                        combined.details
+                    );
+                }
+
+                if (item.abnormalVolatility) {
+
+                    return reject(
+                        item.frame +
+                        ": ABNORMAL VOLATILITY",
+                        combined.details
+                    );
+                }
+
+                if (combined.bias ===
+                    "BULLISH BIAS" &&
+                    [
+                        "Bearish Engulfing",
+                        "Long Upper Wick"
+                    ].includes(item.pattern)) {
+
+                    return reject(
+                        item.frame +
+                        ": BEARISH REVERSAL WARNING",
+                        combined.details
+                    );
+                }
+
+                if (combined.bias ===
+                    "BEARISH BIAS" &&
+                    [
+                        "Bullish Engulfing",
+                        "Long Lower Wick"
+                    ].includes(item.pattern)) {
+
+                    return reject(
+                        item.frame +
+                        ": BULLISH REVERSAL WARNING",
+                        combined.details
+                    );
+                }
+            }
+
+            return {
+
+                ...combined,
+
+                version: "11.1.0",
+
+                engine:
+                    "ORIN ADVANCED MULTI-TIMEFRAME",
+
+                decision: combined.bias,
+
+                reason:
+                    "V11.0 + MULTI-TIMEFRAME FILTERS ALIGNED",
+
+                multiTimeframeVerified: true,
+
+                verifiedPrediction: false,
+
+                entryAgeSeconds:
+                    Math.floor(candleAge / 1000),
+
+                entryWindowSeconds:
+                    entryWindow / 1000,
+
+                receivedDataSpreadSeconds:
+                    Math.round(
+                        (latestReceived -
+                         oldestReceived) / 1000
+                    ),
+
+                rsi: base.rsi,
+
+                macd: base.macd,
+
+                atr: base.atr,
+
+                support: base.support,
+
+                resistance: base.resistance,
+
+                voiceBN:
+                    "অরিন মাল্টি টাইমফ্রেম বিশ্লেষণ। " +
+                    input.symbol + "। " +
+                    (
+                        combined.bias ===
+                        "BULLISH BIAS"
+                        ? "ঊর্ধ্বমুখী প্রবণতা।"
+                        : "নিম্নমুখী প্রবণতা।"
+                    ) +
+                    " এটি নিশ্চিত পূর্বাভাস নয়।",
+
+                voiceEN:
+                    "ORIN version eleven point one. " +
+                    input.symbol + ". " +
+                    combined.bias +
+                    ". Technical agreement only. " +
+                    "Not a confirmed prediction."
+            };
+
+        } catch (error) {
+
+            return reject(
+                error.message ||
+                "MULTI-TIMEFRAME ANALYSIS ERROR"
+            );
+        }
+    }
+
+    window.OrinMultiFrame = Object.freeze({
+
+        ...previous,
+
+        version: "11.1.0",
+
+        getFrames: getFrames,
+
+        analyze: analyze
+
+    });
+
+    console.log(
+        "ORIN AI V11.1 ENGINE LOADED"
+    );
+
+})();
+
+/* END ORIN AI V11.1 */     
