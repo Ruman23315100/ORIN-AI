@@ -483,3 +483,495 @@ if (document.readyState === "complete") {
 
 })();
 /* END ORIN AI V10.7 */
+/* ORIN AI V10.8 - Demo Paper Trading Engine */
+(function(){
+"use strict";
+
+if(window.OrinPaper)return;
+
+const KEY="orin_paper_v108";
+const BASE=10000;
+const STAKE=5;
+const PAYOUT=0.80;
+
+const frames={
+ M1:60000,
+ M3:180000,
+ M5:300000,
+ M15:900000,
+ M30:1800000,
+ H1:3600000,
+ H4:14400000
+};
+
+const get=id=>document.getElementById(id);
+
+let state={
+ balance:BASE,
+ history:[],
+ pending:null
+};
+
+let healthy=true;
+let automatic=false;
+let initialized=false;
+let lastSeen="";
+let message="Demo engine ready";
+
+try{
+ const raw=localStorage.getItem(KEY);
+
+ if(raw){
+  const saved=JSON.parse(raw);
+
+  if(!Number.isFinite(saved.balance)||
+     saved.balance<0||
+     !Array.isArray(saved.history)){
+   throw Error("Invalid data");
+  }
+
+  state=saved;
+ }
+}catch(e){
+ healthy=false;
+ message="Demo storage unavailable";
+}
+
+function save(){
+ try{
+  localStorage.setItem(KEY,JSON.stringify(state));
+  return true;
+ }catch(e){
+  healthy=false;
+  automatic=false;
+  message="Storage unavailable";
+  return false;
+ }
+}
+
+function allowed(){
+ try{
+  return healthy&&
+  !document.hidden&&
+  window.OrinRisk.status().allowed===true;
+ }catch(e){
+  return false;
+ }
+}
+
+function running(){
+ try{
+  return window.OrinScanner.getStatus().running===true;
+ }catch(e){
+  return false;
+ }
+}
+
+function mode(){
+ try{
+  return window.OrinMode.getMode();
+ }catch(e){
+  return "MANUAL";
+ }
+}
+
+function valid(r){
+ return r&&
+ r.success===true&&
+ ["Binance Spot","Twelve Data"].includes(r.source)&&
+ frames[r.timeframe]&&
+ Number.isFinite(r.price)&&
+ r.price>0&&
+ Number.isFinite(r.candleTime)&&
+ Number.isFinite(r.analyzedAt)&&
+ Math.abs(Date.now()-r.analyzedAt)<=90000&&
+ r.candleTime+frames[r.timeframe]<=Date.now()&&
+ Date.now()-(r.candleTime+frames[r.timeframe])<=90000;
+}
+
+function openDemo(r,direction,type){
+
+ if(!allowed()||state.pending||state.balance<STAKE){
+  return false;
+ }
+
+ if(!valid(r)){
+  message="Fresh closed candle required";
+  render();
+  return false;
+ }
+
+ if(!["CALL","PUT"].includes(direction)){
+  return false;
+ }
+
+ if(state.history.some(t=>
+  t.symbol===r.symbol&&
+  t.frame===r.timeframe&&
+  t.candleTime===r.candleTime
+ )){
+  message="Candle already recorded";
+  render();
+  return false;
+ }
+
+ state.pending={
+  id:Date.now(),
+  symbol:r.symbol,
+  source:r.source,
+  frame:r.timeframe,
+  direction:direction,
+  mode:type,
+  entry:r.price,
+  candleTime:r.candleTime,
+  target:r.candleTime+frames[r.timeframe],
+  stake:STAKE
+ };
+
+ message="Demo observation opened";
+ save();
+ render();
+
+ return true;
+}
+
+function finish(result,exit){
+
+ const p=state.pending;
+
+ if(!p)return;
+
+ const pnl=result==="WIN"
+ ?p.stake*PAYOUT
+ :result==="LOSS"
+ ?-p.stake
+ :0;
+
+ state.balance=Math.round(
+  (state.balance+pnl)*100
+ )/100;
+
+ state.history.unshift({
+  ...p,
+  result,
+  exit,
+  pnl,
+  closedAt:Date.now()
+ });
+
+ state.history=state.history.slice(0,500);
+ state.pending=null;
+
+ message="Demo result: "+result;
+
+ save();
+ render();
+}
+
+function observe(r){
+
+ const p=state.pending;
+
+ if(!p||!valid(r))return;
+
+ if(r.symbol!==p.symbol||
+ r.timeframe!==p.frame||
+ r.source!==p.source)return;
+
+ if(r.candleTime<p.target)return;
+
+ if(r.candleTime>p.target){
+  finish("VOID",null);
+  return;
+ }
+
+ const result=r.price===p.entry
+ ?"DRAW"
+ :((p.direction==="CALL"&&r.price>p.entry)||
+ (p.direction==="PUT"&&r.price<p.entry))
+ ?"WIN"
+ :"LOSS";
+
+ finish(result,r.price);
+}
+
+function manual(direction){
+
+ automatic=false;
+
+ if(!allowed()){
+  message="Risk or storage lock";
+  render();
+  return;
+ }
+
+ if(mode()!=="MANUAL"){
+  message="Select MANUAL MODE first";
+  render();
+  return;
+ }
+
+ if(typeof window.scan!=="function"){
+  message="Analysis engine unavailable";
+  render();
+  return;
+ }
+
+ const r=window.scan();
+
+ if(state.pending){
+  observe(r);
+ }else{
+  openDemo(r,direction,"MANUAL");
+ }
+
+ render();
+}
+
+function checkManual(){
+
+ if(!allowed())return;
+
+ if(typeof window.scan==="function"&&state.pending){
+  observe(window.scan());
+ }
+
+ render();
+}
+
+function startAuto(){
+
+ if(!allowed()||mode()!=="AUTO"||!running()){
+  message="Select AUTO MODE and start scanner first";
+  render();
+  return;
+ }
+
+ const records=window.OrinScanner.getHistory();
+ const r=records[0];
+
+ lastSeen=r?JSON.stringify([
+  r.symbol,r.timeframe,r.candleTime,r.scannedAt
+ ]):"";
+
+ automatic=true;
+
+ message="Waiting for new scanner report";
+
+ render();
+}
+
+function stopAuto(){
+
+ automatic=false;
+
+ message="Automatic demo stopped";
+
+ render();
+}
+
+function tick(){
+
+ if(!allowed()||mode()!=="AUTO"||!running()){
+  automatic=false;
+ }
+
+ if(state.pending){
+
+  const deadline=state.pending.target+
+   frames[state.pending.frame]+90000;
+
+  if(Date.now()>deadline){
+   finish("VOID",null);
+  }
+ }
+
+ if(!automatic){
+  render();
+  return;
+ }
+
+ const records=window.OrinScanner.getHistory();
+ const r=records[0];
+
+ if(!r||!valid(r))return;
+
+ const id=JSON.stringify([
+  r.symbol,r.timeframe,r.candleTime,r.scannedAt
+ ]);
+
+ if(id===lastSeen)return;
+
+ lastSeen=id;
+
+ if(state.pending){
+  observe(r);
+  return;
+ }
+
+ if(r.bias==="BULLISH BIAS"){
+  openDemo(r,"CALL","AUTO");
+ }else if(r.bias==="BEARISH BIAS"){
+  openDemo(r,"PUT","AUTO");
+ }else{
+  message="NO TRADE - waiting";
+  render();
+ }
+}
+
+function render(){
+
+ if(!get("paperBalance"))return;
+
+ const wins=state.history.filter(
+  t=>t.result==="WIN"
+ ).length;
+
+ const losses=state.history.filter(
+  t=>t.result==="LOSS"
+ ).length;
+
+ const draws=state.history.filter(
+  t=>t.result==="DRAW"
+ ).length;
+
+ const rate=wins+losses
+ ?(100*wins/(wins+losses)).toFixed(1)
+ :"0";
+
+ get("paperBalance").textContent=
+ "$"+state.balance.toFixed(2);
+
+ get("paperPL").textContent=
+ "Demo P/L: $"+(state.balance-BASE).toFixed(2);
+
+ get("paperStats").textContent=
+ "WIN: "+wins+
+ " | LOSS: "+losses+
+ " | DRAW: "+draws+
+ " | WIN RATE: "+rate+"%";
+
+ get("paperStatus").textContent=
+ message+(automatic?" | AUTO ACTIVE":"");
+
+ get("paperPending").textContent=
+ state.pending
+ ?state.pending.symbol+" "+
+ state.pending.direction+" | Awaiting next closed candle"
+ :"No pending demo observation";
+
+ get("paperHistory").textContent=
+ state.history.slice(0,10).map(t=>
+ t.symbol+" "+
+ t.frame+" "+
+ t.direction+" | "+
+ t.result+" | $"+t.pnl.toFixed(2)
+ ).join("\n")||"No demo history";
+}
+
+function element(tag,id,label){
+
+ const e=document.createElement(tag);
+
+ if(id)e.id=id;
+
+ e.textContent=label||"";
+
+ return e;
+}
+
+function btn(label,action){
+
+ const b=element("button","",label);
+
+ b.type="button";
+ b.addEventListener("click",action);
+
+ return b;
+}
+
+function init(){
+
+ if(initialized)return;
+
+ const page=get("v9-page-trading");
+
+ if(!page)return;
+
+ initialized=true;
+
+ const panel=element("section","orinPaperPanel");
+
+ panel.className="v9-card";
+
+ const balance=element("h2","paperBalance");
+
+ balance.style.color="#00e99a";
+
+ const history=element("pre","paperHistory");
+
+ history.style.whiteSpace="pre-wrap";
+ history.style.overflowWrap="anywhere";
+
+ panel.append(
+
+ element("h3","","DEMO TRADING ENGINE V10.8"),
+
+ element("small","","SIMULATION ONLY - NOT REAL MONEY"),
+
+ balance,
+
+ element("p","paperPL"),
+
+ element("p","paperStats"),
+
+ element("p","paperStatus"),
+
+ element("p","paperPending"),
+
+ element("small","","Fixed demo stake $5 | Assumed payout 80%"),
+
+ btn("DEMO CALL",()=>manual("CALL")),
+
+ btn("DEMO PUT",()=>manual("PUT")),
+
+ btn("CHECK RESULT",checkManual),
+
+ btn("START AUTO DEMO",startAuto),
+
+ btn("STOP AUTO DEMO",stopAuto),
+
+ element("h3","","DEMO HISTORY"),
+
+ history,
+
+ element("small","","Closed candle simulation. No broker execution.")
+
+ );
+
+ page.insertBefore(panel,page.firstChild);
+
+ document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)stopAuto();
+ });
+
+ setInterval(tick,1000);
+
+ render();
+}
+
+window.OrinPaper=Object.freeze({
+ version:"10.8.0",
+ getStatus:()=>JSON.parse(JSON.stringify(state)),
+ stop:stopAuto
+});
+
+if(document.readyState==="complete"){
+ init();
+}else{
+ window.addEventListener("load",init,{once:true});
+}
+
+})();
+
+/* END ORIN AI V10.8 */
