@@ -959,7 +959,264 @@ function init(){
 
  render();
 }
+/* ORIN AI V10.9 ADVANCED RISK PROTECTION */
 
+const PAPER_RISK = Object.freeze({
+    profitLimit: 20,
+    lossLimit: 10,
+    maxTrades: 4,
+    cooldownMinutes: 15,
+    maxConsecutiveLosses: 2
+});
+
+function paperDay(value) {
+    const d = new Date(value);
+
+    return [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0")
+    ].join("-");
+}
+
+function paperRiskStatus() {
+    const now = Date.now();
+    const today = paperDay(now);
+
+    const records = state.history.filter(
+        t => paperDay(t.closedAt) === today
+    );
+
+    const pnl = records.reduce(
+        (sum, t) => sum + Number(t.pnl || 0),
+        0
+    );
+
+    const grossLoss = records.reduce(
+        (sum, t) => sum + Math.max(
+            0, -Number(t.pnl || 0)
+        ),
+        0
+    );
+
+    let consecutiveLosses = 0;
+    let lastLoss = 0;
+
+    for (const t of records) {
+        if (t.result === "VOID") continue;
+
+        if (t.result === "LOSS") {
+            consecutiveLosses++;
+        } else {
+            break;
+        }
+    }
+
+    for (const t of state.history) {
+        if (t.result === "LOSS") {
+            lastLoss = Math.max(
+                lastLoss,
+                Number(t.closedAt) || 0
+            );
+        }
+    }
+
+    const cooldownUntil =
+        lastLoss +
+        PAPER_RISK.cooldownMinutes * 60000;
+
+    const remaining = Math.max(
+        0, cooldownUntil - now
+    );
+
+    let permitted = true;
+    let reason = "READY";
+
+    if (!allowed()) {
+        permitted = false;
+        reason = "SYSTEM RISK LOCK";
+
+    } else if (grossLoss + STAKE >
+               PAPER_RISK.lossLimit) {
+        permitted = false;
+        reason = "DAILY LOSS LIMIT";
+
+    } else if (pnl >= PAPER_RISK.profitLimit) {
+        permitted = false;
+        reason = "DAILY PROFIT LIMIT";
+
+    } else if (records.length >=
+               PAPER_RISK.maxTrades) {
+        permitted = false;
+        reason = "MAXIMUM DAILY TRADES";
+
+    } else if (consecutiveLosses >=
+               PAPER_RISK.maxConsecutiveLosses) {
+        permitted = false;
+        reason = "CONSECUTIVE LOSS LOCK";
+
+    } else if (remaining > 0) {
+        permitted = false;
+        reason = "LOSS COOLDOWN";
+    }
+
+    return {
+        allowed: permitted,
+        reason: reason,
+        pnl: pnl,
+        grossLoss: grossLoss,
+        trades: records.length,
+        consecutiveLosses: consecutiveLosses,
+        cooldownSeconds: Math.ceil(
+            remaining / 1000
+        )
+    };
+}
+
+const paperOpenV108 = openDemo;
+
+openDemo = function (r, direction, type) {
+
+    const risk = paperRiskStatus();
+
+    if (!risk.allowed) {
+
+        message = "RISK BLOCK: " + risk.reason;
+        automatic = false;
+        render();
+
+        return false;
+    }
+
+    if (r && frames[r.timeframe] &&
+        Date.now() >=
+        r.candleTime + 2 * frames[r.timeframe]) {
+
+        message = "Expired entry window";
+        render();
+
+        return false;
+    }
+
+    return paperOpenV108.call(
+        this, r, direction, type
+    );
+};
+
+const paperStartV108 = startAuto;
+
+startAuto = function () {
+
+    const risk = paperRiskStatus();
+
+    if (!risk.allowed) {
+        automatic = false;
+        message = "AUTO BLOCK: " + risk.reason;
+        render();
+        return;
+    }
+
+    return paperStartV108.call(this);
+};
+
+const paperTickV108 = tick;
+
+tick = function () {
+
+    const risk = paperRiskStatus();
+
+    if (!risk.allowed && !state.pending) {
+
+        if (automatic) {
+            message = "AUTO STOP: " + risk.reason;
+        }
+
+        automatic = false;
+    }
+
+    return paperTickV108.call(this);
+};
+
+const paperRenderV108 = render;
+
+render = function () {
+
+    paperRenderV108.call(this);
+
+    const panel = get("orinPaperPanel");
+
+    if (!panel) return;
+
+    let box = get("paperRiskProtection");
+
+    if (!box) {
+
+        box = document.createElement("div");
+        box.id = "paperRiskProtection";
+
+        box.style.padding = "14px";
+        box.style.margin = "12px 0";
+        box.style.borderRadius = "12px";
+        box.style.background = "#091523";
+        box.style.whiteSpace = "pre-wrap";
+        box.style.lineHeight = "1.7";
+
+        const statusNode = get("paperStatus");
+
+        if (statusNode) {
+            statusNode.after(box);
+        } else {
+            panel.appendChild(box);
+        }
+    }
+
+    const s = paperRiskStatus();
+
+    box.style.border = s.allowed
+        ? "1px solid #00df91"
+        : "1px solid #ff4268";
+
+    box.style.color = s.allowed
+        ? "#00df91"
+        : "#ff7777";
+
+    box.textContent = [
+        "ADVANCED RISK ENGINE V10.9",
+        "",
+        "STATUS: " + s.reason,
+        "DAILY P/L: $" + s.pnl.toFixed(2),
+        "GROSS LOSS: $" +
+            s.grossLoss.toFixed(2) + " / $10",
+        "DAILY RECORDS: " + s.trades + " / 4",
+        "LOSS STREAK: " +
+            s.consecutiveLosses + " / 2",
+        "COOLDOWN: " +
+            s.cooldownSeconds + "s",
+        "MANUAL PROTECTION: ON",
+        "AUTO PROTECTION: ON"
+    ].join("\n");
+
+    panel.querySelectorAll("button").forEach(b => {
+
+        const label = b.textContent.trim();
+
+        if ([
+            "DEMO CALL",
+            "DEMO PUT",
+            "START AUTO DEMO"
+        ].includes(label)) {
+            b.disabled = !s.allowed;
+        }
+    });
+};
+
+window.OrinPaperRisk = Object.freeze({
+    version: "10.9.0",
+    getStatus: paperRiskStatus,
+    settings: PAPER_RISK
+});
+
+/* END ORIN AI V10.9 */
 window.OrinPaper=Object.freeze({
  version:"10.8.0",
  getStatus:()=>JSON.parse(JSON.stringify(state)),
