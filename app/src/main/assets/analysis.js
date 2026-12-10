@@ -334,3 +334,305 @@ window.OrinAnalysis = (() => {
     });
 
 })();
+/* ORIN AI V11.0 REAL MARKET INTELLIGENCE */
+
+(function () {
+    "use strict";
+
+    const previous = window.OrinAnalysis;
+
+    if (!previous ||
+        typeof previous.analyze !== "function") {
+        return;
+    }
+
+    const duration = {
+        M1: 60000,
+        M3: 180000,
+        M5: 300000,
+        M15: 900000,
+        M30: 1800000,
+        H1: 3600000,
+        H4: 14400000
+    };
+
+    function analyze(data) {
+
+        const base = previous.analyze(data);
+
+        if (!base || !base.success) {
+            return base;
+        }
+
+        const now = Date.now();
+        const interval = duration[base.timeframe];
+
+        const rows = data.candles
+            .filter(r =>
+                Array.isArray(r) &&
+                r.length >= 5 &&
+                r.slice(0, 5).every(v =>
+                    v !== null &&
+                    v !== "" &&
+                    Number.isFinite(Number(v))
+                )
+            )
+            .map(r => r.slice(0, 5).map(Number))
+            .filter(r =>
+                r[0] > 0 &&
+                r[3] > 0 &&
+                r[2] >= Math.max(r[1], r[4]) &&
+                r[3] <= Math.min(r[1], r[4]) &&
+                r[0] + interval <= now
+            )
+            .sort((a, b) => a[0] - b[0])
+            .filter((r, i, a) =>
+                i === 0 ||
+                r[0] !== a[i - 1][0]
+            );
+
+        const reasons = [];
+
+        let bias = base.bias;
+
+        function block(reason) {
+            reasons.push(reason);
+            bias = "NO TRADE";
+        }
+
+        const price = base.price;
+
+        const current = rows[rows.length - 1];
+
+        const open = current[1];
+        const high = current[2];
+        const low = current[3];
+        const close = current[4];
+
+        const range = high - low;
+        const body = Math.abs(close - open);
+
+        const upperWick =
+            high - Math.max(open, close);
+
+        const lowerWick =
+            Math.min(open, close) - low;
+
+        const trueRanges = [];
+
+        for (let i = 1; i < rows.length; i++) {
+
+            const r = rows[i];
+            const previousClose = rows[i - 1][4];
+
+            trueRanges.push(
+                Math.max(
+                    r[2] - r[3],
+                    Math.abs(r[2] - previousClose),
+                    Math.abs(r[3] - previousClose)
+                )
+            );
+        }
+
+        const recentTR = trueRanges.slice(-14);
+
+        const atr = recentTR.reduce(
+            (a, b) => a + b, 0
+        ) / recentTR.length;
+
+        const age = Math.max(
+            0,
+            now - (current[0] + interval)
+        );
+
+        const entryWindow = Math.min(
+            60000,
+            interval * 0.25
+        );
+
+        if (age > entryWindow) {
+            block("LATE ENTRY - WAIT");
+        }
+
+        if (!Number.isFinite(atr) || atr <= 0) {
+            block("INVALID VOLATILITY");
+        }
+
+        if (base.bias === "NO TRADE") {
+            block("BASE CONDITIONS NOT ALIGNED");
+        }
+
+        if (base.trend === "SIDEWAYS") {
+            block("SIDEWAYS MARKET");
+        }
+
+        if (range <= 0 ||
+            body / range < 0.25) {
+            block("WEAK CANDLE BODY");
+        }
+
+        if (base.rsi >= 68 ||
+            base.rsi <= 32) {
+            block("MOMENTUM EXHAUSTION");
+        }
+
+        if (atr > 0 &&
+            range > atr * 2.5) {
+            block("ABNORMAL CANDLE VOLATILITY");
+        }
+
+        if (atr > 0 &&
+            Math.abs(price - base.ema9) >
+                atr * 1.5) {
+            block("EXTENDED PRICE MOVEMENT");
+        }
+
+        if (base.bias === "BULLISH BIAS") {
+
+            if (range > 0 &&
+                upperWick / range > 0.35) {
+                block("UPPER WICK REJECTION");
+            }
+
+            if (close <= open) {
+                block("BEARISH COUNTER CANDLE");
+            }
+
+            if (atr > 0 &&
+                base.resistance >= price &&
+                base.resistance - price <
+                    atr * 0.5) {
+                block("NEAR RESISTANCE");
+            }
+
+            if (base.pattern ===
+                "Bearish engulfing" ||
+                base.pattern ===
+                "Shooting star shape") {
+                block("BEARISH REVERSAL WARNING");
+            }
+        }
+
+        if (base.bias === "BEARISH BIAS") {
+
+            if (range > 0 &&
+                lowerWick / range > 0.35) {
+                block("LOWER WICK REJECTION");
+            }
+
+            if (close >= open) {
+                block("BULLISH COUNTER CANDLE");
+            }
+
+            if (atr > 0 &&
+                base.support <= price &&
+                price - base.support <
+                    atr * 0.5) {
+                block("NEAR SUPPORT");
+            }
+
+            if (base.pattern ===
+                "Bullish engulfing" ||
+                base.pattern ===
+                "Hammer shape") {
+                block("BULLISH REVERSAL WARNING");
+            }
+        }
+
+        const consecutive = rows.slice(-10);
+
+        for (let i = 1;
+             i < consecutive.length;
+             i++) {
+
+            const gap =
+                consecutive[i][0] -
+                consecutive[i - 1][0];
+
+            if (gap !== interval) {
+                block("RECENT CANDLE DATA GAP");
+                break;
+            }
+        }
+
+        const decision =
+            bias === "NO TRADE"
+                ? "WAIT / NO TRADE"
+                : bias;
+
+        const explanation = reasons.length
+            ? reasons.join(" | ")
+            : "Technical filters aligned";
+
+        const directionBN =
+            bias === "BULLISH BIAS"
+                ? "ঊর্ধ্বমুখী প্রবণতা"
+                : bias === "BEARISH BIAS"
+                ? "নিম্নমুখী প্রবণতা"
+                : "অপেক্ষা করুন। ট্রেড থেকে বিরত থাকুন।";
+
+        return {
+            ...base,
+
+            bias: bias,
+            decision: decision,
+
+            engine:
+                "ORIN V11.0 Real Market Intelligence",
+
+            intelligenceVersion: "11.0.0",
+
+            atr: atr,
+
+            candleAgeSeconds:
+                Math.floor(age / 1000),
+
+            entryWindowSeconds:
+                entryWindow / 1000,
+
+            candleBodyRatio:
+                range > 0 ? body / range : 0,
+
+            upperWickRatio:
+                range > 0 ? upperWick / range : 0,
+
+            lowerWickRatio:
+                range > 0 ? lowerWick / range : 0,
+
+            riskReasons: reasons,
+
+            reason: explanation,
+
+            technicalFiltersPassed:
+                reasons.length === 0,
+
+            verifiedPrediction: false,
+
+            multiTimeframeVerified: false,
+
+            voiceEN:
+                "ORIN version eleven. " +
+                base.symbol + ". " +
+                base.timeframe + ". " +
+                decision + ". " +
+                explanation +
+                ". Not a confirmed prediction.",
+
+            voiceBN:
+                "অরিন ইন্টেলিজেন্স। " +
+                base.symbol + "। " +
+                base.timeframe + "। " +
+                directionBN +
+                "। এটি নিশ্চিত পূর্বাভাস নয়।"
+        };
+    }
+
+    window.OrinAnalysis = Object.freeze({
+        ...previous,
+        version: "11.0.0",
+        analyze: analyze
+    });
+
+})();
+
+/* END ORIN AI V11.0 */
